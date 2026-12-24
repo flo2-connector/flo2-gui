@@ -6,7 +6,7 @@
    this file does to the library goes through ours(), and the library's callbacks are not heard inside it.
 
    It changes nothing in a level but where the boxes sit. Everything else is the page's to do: it changes the level, then calls
-   show() when boxes or wires came or went, or redress() when only words did.
+   show() when boxes or wires came or went, or redress() when only words did. viewOnly is for a phone: fingers, and no changing.
 
    A level is { boxes: [{ id, kind, name, text, x, y, inside? }], wires: [{ id, from, to, name, flow }] }.
    What is picked is { boxes: [id, ...] }, { wire: id } or null. */
@@ -62,13 +62,13 @@ LiteGraph.registerNodeType("flo2/box", Box);
 
 /* kinds: { id: { shape: "square" | "round" | "cut", color } }; nameOf(box) and wireName(wire) give the words to draw.
    onJoin(fromId, toId), onMoved(), onPick(picked), onOpen(id), onBlank(x, y) and onDelete() each say what a person did. */
-export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly, onJoin, onMoved, onPick, onOpen, onBlank, onDelete }) {
+export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly: byFinger, onJoin, onMoved, onPick, onOpen, onBlank, onDelete }) {
   LiteGraph.pointerevents_method = "mouse"; // the library's pointer mode never reports a double-click
   LiteGraph.release_link_on_empty_shows_menu = false;
   Object.assign(LiteGraph, { NODE_TITLE_COLOR: "#ecebe6", NODE_DEFAULT_BGCOLOR: "#2e3331", NODE_TEXT_COLOR: "#c9cbc5", NODE_TITLE_HEIGHT: TITLE, NODE_SLOT_HEIGHT: SLOT });
   const graph = new LGraph();
   const view = new LGraphCanvas(canvas, graph, { skip_events: true, skip_render: true });
-  let level = { boxes: [], wires: [] }, picked = null, busy = 0;
+  let level = { boxes: [], wires: [] }, picked = null, busy = 0, viewOnly = byFinger;
   const nodes = new Map();
 
   function ours(work) { busy++; try { return work(); } finally { busy--; } }
@@ -285,12 +285,12 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly, onJoi
     view.setDirty(true, true);
   }, { passive: false });
 
-  if (viewOnly) fingers();
+  if (byFinger) fingers();
   else {
     view.processMouseWheel = () => {};
     view.options.skip_events = false;
     view.bindEvents();
-    canvas.addEventListener("keydown", (e) => { if ((e.key === "Delete" || e.key === "Backspace") && picked) { e.preventDefault(); e.stopImmediatePropagation(); onDelete(); } }, true);
+    canvas.addEventListener("keydown", (e) => { if ((e.key === "Delete" || e.key === "Backspace") && picked && !viewOnly) { e.preventDefault(); e.stopImmediatePropagation(); onDelete(); } }, true);
   }
 
   /* Looking only: one finger or the mouse moves, two fingers zoom, a tap picks, a second tap opens. The library has no such zoom. */
@@ -346,6 +346,8 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly, onJoi
     /* Show another level, or the same one as it was at another time. */
     open(next, { keepView = false } = {}) { level = next; picked = null; show(); if (!keepView) fit(); },
     show, fit,
+    /* To be looked at and not changed, or changed again. Picking, looking inside and zooming go on. Shown at the next open(). */
+    lock(on) { viewOnly = byFinger || on; view.allow_dragnodes = !viewOnly; },
     /* Only words changed, on these boxes: cheap enough for every letter typed. */
     redress(ids) { for (const id of ids) dress(nodes.get(id)); view.setDirty(true, true); },
     pick(next) { picked = next; mark(); },

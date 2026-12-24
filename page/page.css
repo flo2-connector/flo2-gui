@@ -7,6 +7,9 @@ button, input, select, textarea { font:inherit; color:inherit; }
 button { background:#2f3432; border:1px solid var(--line); border-radius:6px; padding:6px 12px; cursor:pointer; }
 button:hover:not(:disabled) { border-color:var(--accent); }
 button:disabled { opacity:.45; cursor:default; }
+#save { background:#24584a; border-color:var(--accent); font-weight:600; }
+a { color:var(--accent); }
+.said { white-space:pre-wrap; padding:9px 11px; background:var(--bg); border:1px solid var(--line); border-radius:6px; user-select:all; }
 :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 input, textarea, select { display:block; width:100%; margin-top:4px; padding:7px 9px; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
 textarea { min-height:110px; resize:vertical; }
@@ -17,8 +20,6 @@ header { display:flex; align-items:center; gap:14px; padding:8px 14px; backgroun
 #trail { display:flex; align-items:center; gap:6px; min-width:0; flex:1; overflow:hidden; white-space:nowrap; }
 #trail button { background:none; border:0; padding:6px 4px; color:var(--accent); }
 #trail [aria-current] { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
-#trail input { width:min(26em,100%); margin:0; font-weight:600; background:none; border-color:transparent; text-overflow:ellipsis; }
-#trail input:hover, #trail input:focus { border-color:var(--line); background:var(--bg); }
 #kept { margin:0; color:var(--muted); font-size:13px; }
 #kept.bad { color:#f0a37a; }
 .tools { display:flex; gap:8px; flex-shrink:0; }

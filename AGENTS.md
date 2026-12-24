@@ -19,7 +19,8 @@ story's parts on the same page later, so nothing about designs goes in the drawi
 
 - `page/`: the page. Plain files, no build step. `drawing.js` is the only file that touches the library that draws, and knows
   nothing of designs. `designs.js` holds the names and rules of designs. `keep-in-browser.js` is the first place a drawing is
-  opened from and saved to; `docs/load-and-save.md` says what any such place must do.
+  opened from and saved to; `docs/load-and-save.md` says what any such place must do. `save-to-flo2.js`
+  makes a drawing a design; it is the only file that talks to flo2.
 - **The drawing tells the page only what a person did, never what the program did itself.** Breaking this once made every field
   lose its focus after one letter.
 - `check/`: the checks, in Chrome and in Firefox. Fields are typed in one key press per letter, never as a whole sentence.
@@ -28,5 +29,6 @@ story's parts on the same page later, so nothing about designs goes in the drawi
     python3 serve.py            # the page at http://localhost:8770/, under flo2.io's own page policy
     bash check/all.sh           # Chrome; needs node 22 and google-chrome
     python3 check/firefox.py    # Firefox; needs geckodriver
+    node check/end-to-end.mjs   # with flo2's real gateway and both engines; its first lines say what it needs
 
 Nothing here is on flo2.io yet.

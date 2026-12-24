@@ -30,7 +30,8 @@ try:
         for c in text: call("POST", sid + "/actions", {"actions": [{"type": "key", "id": "k", "actions": [{"type": "keyDown", "value": c}, {"type": "keyUp", "value": c}]}]})
     middle = lambda q: run("(()=>{const r=document.querySelector('" + q + "').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()")
     where = lambda *a: run("page.drawing.where(" + ",".join(map(json.dumps, a)) + ")")
-    boxes = lambda: run("page.design.top.boxes")
+    inside = "page.design.top.boxes[0].inside"
+    boxes = lambda: run(inside + ".boxes")
     def go():
         call("POST", sid + "/url", {"url": "http://localhost:18865/?check"})
         for _ in range(40):
@@ -40,6 +41,10 @@ try:
 
     go()
     c = middle("#canvas")
+    type_("Yard")
+    system = run("page.design.top.boxes[0]")
+    check("a new drawing is the whole system, and takes its name", system["name"] == "Yard", system)
+    act(to(where(system["id"])), down, gap, up, gap, down, gap, up)
     act(to([c[0] - 260, c[1]]), down, gap, up, gap, down, gap, up)
     type_("Pump"); act(to(middle("#panel textarea")), down, up); type_("Moves water.")
     b = boxes()
@@ -47,7 +52,7 @@ try:
     act(to([c[0] + 100, c[1]]), down, gap, up, gap, down, gap, up); type_("Valve")
     pump, valve = [x["id"] for x in boxes()]
     act(to(where(pump, "out")), down, to(where(valve), 200), up); type_("flow")
-    w = run("page.design.top.wires")
+    w = run(inside + ".wires")
     check("a wire is drawn and named", len(w) == 1 and w[0]["from"] == pump and w[0]["to"] == valve and w[0]["name"] == "flow", w)
     x, t = boxes()[0]["x"], where(pump)
     act(to(t), down, to([t[0], t[1] + 80], 200), up)
@@ -57,13 +62,14 @@ try:
     check("the wheel zooms", run("page.drawing.zoom") > z)
     run("document.getElementById('fit').click()")
     act(to(where(pump)), down, gap, up, gap, down, gap, up)
-    check("a double-click looks inside", run("page.path.join()") == pump, run("page.path.join()"))
+    check("a double-click looks inside", run("page.path.at(-1)") == pump, run("page.path.join()"))
     before = run("JSON.stringify(page.design)")
     go()
     check("opened again, the drawing is the same", run("JSON.stringify(page.design)") == before)
+    act(to(where(system["id"])), down, gap, up, gap, down, gap, up)
     act(to(where(valve)), down, gap, up)
     call("POST", sid + "/actions", {"actions": [{"type": "key", "id": "k", "actions": [{"type": "keyDown", "value": "\ue017"}, {"type": "keyUp", "value": "\ue017"}]}]})
-    check("Delete takes a box and its wire", len(boxes()) == 1 and not run("page.design.top.wires.length"))
+    check("Delete takes a box and its wire", len(boxes()) == 1 and not run(inside + ".wires.length"))
 finally:
     if sid: call("DELETE", sid)
     driver.terminate(); server.terminate()
