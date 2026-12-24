@@ -176,7 +176,12 @@
     const find = (s) => (s.box ? level.boxes.find((b) => b.id === s.box) : level.wires.find((w) => w.id === s.wire));
     function mark(s) {
       view.highlighted_links = {};
+      /* The library reports this as if a person had picked the box (twice: nothing, then the box). It is only our own mark, so the
+         page must not hear of it: told on every redraw, it rebuilt the side panel under the person's typing. */
+      const was = loading;
+      loading = true;
       if (s && s.box) { const n = graph._nodes.find((n) => n.box.id === s.box); if (n) view.selectNode(n); }
+      loading = was;
       if (s && s.wire) for (const l of Object.values(graph.links)) if (l.wire && l.wire.id === s.wire) view.highlighted_links[l.id] = true;
       view.setDirty(true, true);
     }
