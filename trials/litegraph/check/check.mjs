@@ -6,8 +6,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url)), out = join(here, "out");
 mkdirSync(out, { recursive: true });
-// One part each, so they can run side by side: policy, desktop, phone, size. No argument runs them all.
-const PARTS = ["policy", "desktop", "phone", "size"], asked = process.argv[2];
+// One part each, so they can run side by side: policy, desktop, typing, phone, size. No argument runs them all.
+const PARTS = ["policy", "desktop", "phone", "size", "typing"], asked = process.argv[2];
 if (asked && !PARTS.includes(asked)) { console.log("parts: " + PARTS.join(", ")); process.exit(2); }
 const part = (name) => !asked || asked === name;
 const A = 18765 + 10 * (PARTS.indexOf(asked) + 1), B = A + 1;
@@ -40,6 +40,10 @@ const mouse = (type, [x, y], more = {}) => send("Input.dispatchMouseEvent", { ty
 const click = async (p, clickCount = 1) => { await mouse("mouseMoved", p, { button: "none", buttons: 0 }); await mouse("mousePressed", p, { clickCount }); await mouse("mouseReleased", p, { clickCount }); await sleep(60); };
 const drag = async (a, b) => { await sleep(350); await mouse("mouseMoved", a, { button: "none", buttons: 0 }); await mouse("mousePressed", a); for (let i = 1; i <= 8; i++) { await mouse("mouseMoved", [a[0] + (b[0] - a[0]) * i / 8, a[1] + (b[1] - a[1]) * i / 8]); await sleep(15); } await mouse("mouseReleased", b); await sleep(150); };
 const key = async (k, code, modifiers = 0) => { for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code, modifiers }, s); await sleep(120); };
+/* One real key press per letter, as a hand does. Input.insertText puts a whole sentence in as one change, and so hid that a field
+   was thrown away after its first letter (found by hand on 2026-12-24). */
+const type = async (text) => { for (const c of text) { for (const t of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type: t, key: c, ...(t === "keyDown" ? { text: c } : {}) }, s); await sleep(25); } };
+const middle = (selector) => run(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
 const where = (b, p) => run(`trial.drawing.where(${JSON.stringify(b)}, ${JSON.stringify(p || null)})`);
 const shot = async (name) => { await sleep(150); writeFileSync(join(out, name + ".png"), Buffer.from((await send("Page.captureScreenshot", {}, s)).data, "base64")); };
 let failed = 0;
@@ -51,6 +55,35 @@ try {
     await page(`http://localhost:${port}/`);
     await drag(await where("tank"), (await where("tank")).map((v, i) => v + [20, 30][i]));
     check(`page loads and a box is dragged under flo2.io's ${name}, nothing blocked`, !troubles.length, troubles.join(" | "));
+  }
+  if (part("typing")) {
+    /* The cause was the drawing telling the page "the person picked this box" when it had only redrawn it. So: every field takes a
+       whole word from one click, and a redraw alone never says that anything was picked. */
+    const fields = [
+      ["a new box's name", () => run("document.querySelector('#palette button').click()"), "#panel label input"],
+      ["what a new box should do", () => run("document.querySelector('#palette button').click()"), "#panel label textarea"],
+      ["an existing box's name", () => run("trial.drawing.select({box:'tank'})"), "#panel label input"],
+      ["what a wire should do", () => run("trial.drawing.select({wire:'w2'})"), "#panel label textarea"],
+      ["a new port's name", () => run("document.querySelector('#palette button').click()"), "#port-name"],
+    ];
+    for (const [name, pick, field] of fields) {
+      await page("http://localhost:" + A + "/"); await pick(); await sleep(60);
+      await run(`document.querySelector(${JSON.stringify(field)}).value=''`);
+      await click(await middle(field)); await type("temperature");
+      const shown = await run(`document.querySelector(${JSON.stringify(field)}).value`);
+      check(`${name} takes a whole word from one click`, shown === "temperature", shown);
+    }
+    await page("http://localhost:" + A + "/");
+    await run("(()=>{const p=document.getElementById('panel'),r=p.replaceChildren.bind(p);window.told=0;p.replaceChildren=(...a)=>{told++;return r(...a)}})()");
+    await run("trial.drawing.select({box:'tank'})");
+    check("picking a box tells the page once", (await run("told")) === 1, await run("told"));
+    await run("told=0;for(let i=0;i<3;i++)trial.drawing.refresh()");
+    check("redrawing tells the page nothing was picked", (await run("told")) === 0, await run("told"));
+    await page("http://localhost:" + A + "/"); await run("trial.drawing.select({box:'tank'})");
+    await click(await middle("#panel label input")); await key("End", 35); await type(" two");
+    await sleep(350); await click(await where("pump")); await click(await middle("#undo"));
+    const back = await run("trial.design.top.boxes.find(b=>b.id==='tank').name");
+    check("typing, then picking another box, can be undone", back === "Water tank", back);
   }
   if (part("desktop")) {
   await page("http://localhost:" + A + "/");
@@ -74,10 +107,10 @@ try {
   await sleep(400); await click(await where("tank"));
   await click(await run("(()=>{const r=document.querySelector('#panel textarea').getBoundingClientRect();return [r.x+40,r.bottom-20]})()"));
   await key("End", 35, 2);
-  await send("Input.insertText", { text: " It warns before it runs dry." }, s); await sleep(100);
+  await type(" It warns before it runs dry."); await sleep(100);
   check("typing in the side panel reaches the design", (await run("trial.design.top.boxes.find(b=>b.id==='tank').text")).endsWith("runs dry."));
   await key("Backspace", 8);
-  check("Backspace while typing does not delete the box", await run("trial.design.top.boxes.some(b=>b.id==='tank')"));
+  check("Backspace while typing takes away a letter and not the box", await run("trial.design.top.boxes.some(b=>b.id==='tank'&&b.text.endsWith('runs dry'))"));
   await shot("3-typing");
   await sleep(400); await click(await where("tank")); let b0 = await run("trial.design.top.boxes.length"); w = await wires();
   await key("Delete", 46);

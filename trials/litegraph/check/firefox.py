@@ -38,6 +38,12 @@ try:
     run("document.querySelector('#trail button').click()"); time.sleep(0.4); gap = {"type": "pause", "duration": 90}
     act(wait, to(where("tank")), down, gap, up, gap, down, gap, up)
     check("so does one at the speed of a hand", run("trial.path.join()") == "tank")
+    run("document.querySelector('#trail button').click()"); run("document.querySelector('#palette button').click()"); time.sleep(0.2)
+    for field in ("#panel label input", "#panel label textarea"):
+        e = list(call("POST", sid + "/element", {"using": "css selector", "value": field}).values())[0]
+        run("document.querySelector('" + field + "').value=''"); call("POST", sid + "/element/" + e + "/click", {})
+        for c in "pump": call("POST", sid + "/actions", {"actions": [{"type": "key", "id": "k", "actions": [{"type": "keyDown", "value": c}, {"type": "keyUp", "value": c}]}]})
+        check("a new box's field takes a whole word from one click", run("document.querySelector('" + field + "').value") == "pump")
 finally:
     if sid: call("DELETE", sid)
     driver.terminate(); server.terminate()

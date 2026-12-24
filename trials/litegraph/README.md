@@ -6,7 +6,7 @@ Not the product. It answers design question `dec:idea-which-library-draws-the-bo
     python3 serve.py            # http://localhost:8765/ , with flo2.io's account page policy
     python3 serve.py --strict   # the policy of flo2.io's other pages
     node check/check.mjs        # drives Chrome through the checks (needs google-chrome and node 22);
-                                # or one part: policy, desktop, phone, size
+                                # or one part: policy, desktop, typing, phone, size
     bash check/all.sh           # all of those parts, side by side
     python3 check/firefox.py    # the main moves once more in Firefox (needs geckodriver)
 
