@@ -1,0 +1,43 @@
+# Where a drawing is opened from and saved to
+
+The page opens and saves a drawing through one small object, handed to it. `page/keep-in-browser.js` is the first; saving to
+flo2 (step 2 of the plan) is the next. A story's structure would be another.
+
+    open()                      -> the drawing, or null when there is none; throws with a sentence for the person
+    save(drawing, before)       -> resolves when kept; throws with a sentence for the person, and the page says it
+    onChangedElsewhere(tell)    -> calls tell(drawing) when the same drawing was changed somewhere else
+
+A drawing is plain data:
+
+    { id, name, top: level }
+    level = { boxes: [{ id, kind, name, text, x, y, inside?: level }], wires: [{ id, from, to, name, text, flow, offers }] }
+
+- `from` and `to` are box ids of the same level. `flow` is `forward`, `back` or `both`, as the wire is drawn. `offers` is
+  `from` or `to`: which end offers the interface.
+- The order of `boxes` is kept and means something only to a page that says so. Chapters in an arc need it; a design does not.
+- `kind`, and what may be joined to what, belong to the page's own words (`page/designs.js`). `drawing.js` passes them through.
+
+## Checked against StoryFlow's editor
+
+Read on paper on 2026-12-24 from StoryFlow's `dagEditor.ts` (origin/main f7c08484), before this was fixed.
+
+| What that editor does | How this holds it |
+|---|---|
+| Creates and deletes one node or edge at a time through the server | `save` is given the drawing and what it was `before`; a place that takes one change at a time works out the difference |
+| The server gives new nodes their ids | The page makes its own ids and never changes them; such a place keeps the pairs |
+| The server may refuse an edge | `save` throws with the reason and the page shows it. Taking the refused change back is not built: nothing refuses one yet |
+| Edges have types (progression, reader choice, ...) | The page's own words would add a `kind` to a wire, as a box has; nothing in `drawing.js` minds |
+| Undo sends the reverse change | Undo is the page's: it saves the earlier drawing, and the difference is the reverse change |
+| Arcs hold chapters, which hold scenes | Boxes inside boxes |
+| Chapters are reordered in a list and can move to another arc | The order of `boxes` holds it. There is no way yet to change the order, or to move a box into another one |
+
+## What a story asks of it that a design does not
+
+From storyconnector's design (its idea of a story editor, which names this page as the one an author or a DM will use).
+
+- **Each reader sees only what they may read.** `open` gives a drawing already cut to its reader, so the page never holds what
+  they may not see. What was left out is then missing both from `before` and from the drawing, and a place must never read it as
+  deleted: that is why `save` is given both. A place that must refuse a change because of something hidden says so without saying
+  what.
+- **A chat's proposal waits until it is agreed; a person's own change is their word.** The page only ever saves a person's change.
+- **Story time and the order of telling are two orders at once.** `boxes` holds one. The second has no place here yet.

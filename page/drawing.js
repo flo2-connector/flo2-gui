@@ -1,0 +1,384 @@
+/* The drawing part: the only file that touches litegraph.js. It knows boxes, boxes inside boxes, wires and their order, and nothing
+   about designs; colours, shapes and names are handed to it.
+
+   IT TELLS THE PAGE ONLY WHAT A PERSON DID, NEVER WHAT IT DID ITSELF. The library reports both through the same callbacks, and
+   passing its own on made the page rebuild the side panel under the person's typing (found by hand, 2026-12-24). So everything
+   this file does to the library goes through ours(), and the library's callbacks are not heard inside it.
+
+   It changes nothing in a level but where the boxes sit. Everything else is the page's to do: it changes the level, then calls
+   show() when boxes or wires came or went, or redress() when only words did.
+
+   A level is { boxes: [{ id, kind, name, text, x, y, inside? }], wires: [{ id, from, to, name, flow }] }.
+   What is picked is { boxes: [id, ...] }, { wire: id } or null. */
+
+const { LiteGraph, LGraph, LGraphCanvas } = window;
+const TITLE = 30, SLOT = 20, WIDTH = 230, LINE = 17, FONT = "13px system-ui, sans-serif", TITLE_FONT = "600 14px system-ui, sans-serif";
+const SHAPES = { square: LiteGraph.BOX_SHAPE, round: LiteGraph.ROUND_SHAPE, cut: LiteGraph.CARD_SHAPE };
+
+function fitted(ctx, text, width) {
+  if (ctx.measureText(text).width <= width) return text;
+  let low = 0, high = text.length;
+  while (low < high) { const m = (low + high + 1) >> 1; if (ctx.measureText(text.slice(0, m) + "…").width <= width) low = m; else high = m - 1; }
+  return text.slice(0, low).trimEnd() + "…";
+}
+function wrapped(ctx, text, width, most) {
+  const lines = [];
+  let line = "";
+  for (const word of (text || "").split(/\s+/).filter(Boolean)) {
+    const next = line ? line + " " + word : word;
+    if (line && ctx.measureText(next).width > width) { lines.push(line); line = word; } else line = next;
+    if (lines.length > most) break;
+  }
+  if (line) lines.push(line);
+  if (lines.length > most) { lines.length = most; lines[most - 1] += " …"; }
+  return lines.map((l) => fitted(ctx, l, width));
+}
+
+function Box() { this.resizable = false; }
+Box.title = "Box";
+Box.prototype.collapse = () => {}; // the library folds a box up when its corner is clicked
+Box.prototype.onDrawForeground = function (ctx, view) {
+  if (!this.lines) return;
+  ctx.textAlign = "left";
+  if (view.ds.scale < 0.5) { // zoomed out, the library leaves the names off
+    ctx.font = "600 17px system-ui, sans-serif"; ctx.fillStyle = "#ecebe6";
+    ctx.fillText(this.title, TITLE, -9, WIDTH - TITLE - 8);
+    this.namesDrawn = true;
+  }
+  ctx.font = FONT; ctx.fillStyle = "#c9cbc5";
+  this.lines.forEach((t, i) => ctx.fillText(t, 12, this.textTop + LINE * (i + 1)));
+};
+/* The mark in a box's corner says what kind it is without its colour, and is filled when there is something inside. */
+Box.prototype.onDrawTitleBox = function (ctx, height) {
+  const x = height / 2, y = -height / 2;
+  ctx.strokeStyle = ctx.fillStyle = "#ecebe6"; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  if (this.kindShape === "round") { ctx.arc(x, y - 4, 3.4, 0, 7); ctx.moveTo(x + 6, y + 7); ctx.arc(x, y + 7, 6, 0, Math.PI, true); }
+  else if (this.kindShape === "cut") { ctx.arc(x, y, 6, 0, 7); ctx.moveTo(x - 6, y); ctx.lineTo(x + 6, y); ctx.moveTo(x + 3, y); ctx.ellipse(x, y, 3, 6, 0, 0, 7); }
+  else { ctx.rect(x - 6, y - 6, 12, 12); if (this.holdsSome) ctx.rect(x - 2.5, y - 2.5, 5, 5); }
+  ctx.stroke();
+};
+LiteGraph.registerNodeType("flo2/box", Box);
+
+/* kinds: { id: { shape: "square" | "round" | "cut", color } }; nameOf(box) and wireName(wire) give the words to draw.
+   onJoin(fromId, toId), onMoved(), onPick(picked), onOpen(id), onBlank(x, y) and onDelete() each say what a person did. */
+export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly, onJoin, onMoved, onPick, onOpen, onBlank, onDelete }) {
+  LiteGraph.pointerevents_method = "mouse"; // the library's pointer mode never reports a double-click
+  LiteGraph.release_link_on_empty_shows_menu = false;
+  Object.assign(LiteGraph, { NODE_TITLE_COLOR: "#ecebe6", NODE_DEFAULT_BGCOLOR: "#2e3331", NODE_TEXT_COLOR: "#c9cbc5", NODE_TITLE_HEIGHT: TITLE, NODE_SLOT_HEIGHT: SLOT });
+  const graph = new LGraph();
+  const view = new LGraphCanvas(canvas, graph, { skip_events: true, skip_render: true });
+  let level = { boxes: [], wires: [] }, picked = null, busy = 0;
+  const nodes = new Map();
+
+  function ours(work) { busy++; try { return work(); } finally { busy--; } }
+
+  Object.assign(view, {
+    background_image: null, clear_background_color: "#1a1c1b", show_info: false, render_canvas_border: false,
+    allow_searchbox: false, allow_reconnect_links: false, render_link_tooltip: false, default_link_color: "#7fa89c", round_radius: 12,
+    title_text_font: TITLE_FONT, inner_text_font: FONT,
+    processContextMenu() {}, copyToClipboard() {}, pasteFromClipboard() {}, processDrop() {}, showLinkMenu() {},
+    deleteSelectedNodes: () => onDelete(),
+    onShowNodePanel: (node) => setTimeout(() => onOpen(node.box.id), 0), // after the library is done with the click
+    onDrawBackground: dots,
+  });
+  view.ds.min_scale = 0.2; view.ds.max_scale = 3;
+
+  /* Sharp on a high-density screen: the library itself takes one canvas pixel for one page pixel. */
+  let density = 1;
+  view.ds.toCanvasContext = function (ctx) {
+    ctx.scale(this.scale * density, this.scale * density);
+    ctx.translate(this.offset[0], this.offset[1]);
+  };
+  view.ds.computeVisibleArea = function () {
+    this.visible_area.set([-this.offset[0], -this.offset[1], canvas.clientWidth / this.scale, canvas.clientHeight / this.scale]);
+  };
+  function resize() {
+    density = window.devicePixelRatio || 1;
+    view.resize(Math.round(canvas.clientWidth * density), Math.round(canvas.clientHeight * density));
+    view.draw(true, true);
+  }
+  new ResizeObserver(resize).observe(canvas);
+
+  function dots(ctx, area) {
+    if (view.ds.scale < 0.5) return;
+    ctx.fillStyle = "#383d3a";
+    for (let x = Math.floor(area[0] / 40) * 40; x < area[0] + area[2]; x += 40)
+      for (let y = Math.floor(area[1] / 40) * 40; y < area[1] + area[3]; y += 40) ctx.fillRect(x, y, 1.5, 1.5);
+  }
+
+  /* Which way things flow: one arrow in the middle of the wire, or one near each end for both ways. The library's own arrows point
+     only up or down. */
+  const drawWire = view.renderLink;
+  view.renderLink = function (ctx, a, b, link, skipBorder, flow, color, startDir, endDir, lines) {
+    drawWire.call(this, ctx, a, b, link, skipBorder, flow, color, startDir, endDir, lines);
+    if (!link || !link.wire) return; // still being drawn by hand
+    const from = startDir || LiteGraph.RIGHT, to = endDir || LiteGraph.LEFT;
+    const arrow = (at, back) => {
+      const p = this.computeConnectionPoint(a, b, at - 0.01, from, to), q = this.computeConnectionPoint(a, b, at + 0.01, from, to);
+      ctx.save();
+      ctx.translate((p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
+      ctx.rotate(Math.atan2(q[1] - p[1], q[0] - p[0]) + (back ? Math.PI : 0));
+      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -8); ctx.lineTo(-7, 8); ctx.closePath();
+      ctx.fillStyle = view.highlighted_links[link.id] ? "#ffffff" : view.default_link_color; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = "#1a1c1b"; ctx.stroke();
+      ctx.restore();
+    };
+    if (link.wire.flow === "both") { arrow(0.2, true); arrow(0.8, false); }
+    else if (link.wire.flow === "forward" || link.wire.flow === "back") arrow(0.5, link.wire.flow === "back");
+  };
+
+  const wiresInto = (box) => level.wires.filter((w) => w.to === box.id);
+  const wiresOutOf = (box) => level.wires.filter((w) => w.from === box.id);
+
+  /* The words on a box and beside its points. */
+  function dress(node) {
+    const box = node.box, ctx = view.ctx;
+    ctx.font = TITLE_FONT;
+    node.title = fitted(ctx, nameOf(box), WIDTH - TITLE - 8);
+    node.holdsSome = !!(box.inside && box.inside.boxes.length);
+    ctx.font = FONT;
+    for (const slot of [...(node.inputs || []), ...(node.outputs || [])]) slot.label = slot.wire ? fitted(ctx, wireName(slot.wire), WIDTH / 2 - 28) : "＋";
+    node.lines = wrapped(ctx, box.text, WIDTH - 24, 4);
+    node.textTop = Math.max((node.inputs || []).length, (node.outputs || []).length) * SLOT + 8;
+    node.size = [WIDTH, node.textTop + node.lines.length * LINE + 12];
+  }
+
+  /* Draw the level again from what it now holds. */
+  function show() {
+    ours(() => {
+      view.deselectAllNodes();
+      const lastClick = view.last_mouseclick; // clear() forgets it, and with it half of a double-click
+      graph.clear();
+      graph.attachCanvas(view);
+      view.last_mouseclick = lastClick;
+      nodes.clear();
+      for (const box of level.boxes) {
+        const node = LiteGraph.createNode("flo2/box"), kind = kinds[box.kind];
+        Object.assign(node, { box, color: kind.color, shape: SHAPES[kind.shape], kindShape: kind.shape, pos: [box.x, box.y] });
+        const point = (add, wire) => node[add]("", "wire", { wire, color_on: view.default_link_color, color_off: "#6d736f" });
+        for (const w of wiresInto(box)) point("addInput", w);
+        for (const w of wiresOutOf(box)) point("addOutput", w);
+        if (!viewOnly) { point("addInput", null); point("addOutput", null); } // the empty point a new wire is drawn from
+        dress(node);
+        graph.add(node, true);
+        nodes.set(box.id, node);
+      }
+      for (const wire of level.wires) {
+        const a = nodes.get(wire.from), b = nodes.get(wire.to);
+        a.connect(a.outputs.findIndex((s) => s.wire === wire), b, b.inputs.findIndex((s) => s.wire === wire)).wire = wire;
+      }
+      if (picked) {
+        picked = picked.wire ? (level.wires.some((w) => w.id === picked.wire) ? picked : null) : pickOf(picked.boxes.filter((id) => nodes.has(id)));
+        mark();
+      }
+      /* clear() empties the list that clicks are looked up in, and the area it is made from: a click before the next redraw would
+         find no box. */
+      view.ds.computeVisibleArea();
+      view.computeVisibleNodes(null, view.visible_nodes);
+    });
+    view.setDirty(true, true);
+  }
+
+  const pickOf = (ids) => (ids.length ? { boxes: ids } : null);
+  const linkOf = (wireId) => Object.values(graph.links).find((l) => l && l.wire.id === wireId);
+  function mark() {
+    ours(() => {
+      view.deselectAllNodes();
+      if (picked && picked.boxes) view.selectNodes(picked.boxes.map((id) => nodes.get(id)));
+      if (picked && picked.wire) view.highlighted_links = { [linkOf(picked.wire).id]: true };
+    });
+    view.setDirty(true, true);
+  }
+  function personPicked(next) {
+    if (JSON.stringify(next) === JSON.stringify(picked)) return;
+    picked = next;
+    mark();
+    onPick(picked);
+  }
+
+  /* The library lets go of everything before it picks the next box, and says both. Hear only where it ends up. */
+  let waiting = false;
+  view.onSelectionChange = () => {
+    if (busy || waiting) return;
+    waiting = true;
+    queueMicrotask(() => {
+      waiting = false;
+      const ids = Object.values(view.selected_nodes).map((n) => n.box.id);
+      if (ids.length || !(picked && picked.wire)) personPicked(pickOf(ids));
+    });
+  };
+
+  /* Pressing on one of several picked boxes keeps them all, so they can be moved together; let go of without moving, it is the one
+     picked. The library would drop the others at once. */
+  const nodePressed = view.processNodeSelected;
+  let oneOfSeveral = null;
+  view.processNodeSelected = function (node, e) {
+    if (node.is_selected && !e.shiftKey && Object.keys(view.selected_nodes).length > 1) oneOfSeveral = { node, x: node.pos[0], y: node.pos[1] };
+    else nodePressed.call(this, node, e);
+  };
+
+  /* The library moves boxes itself; where they came to rest is read back once it is done. */
+  graph.onAfterChange = () => {
+    if (busy) return;
+    let moved = false;
+    for (const { box, pos } of nodes.values()) {
+      const x = Math.round(pos[0]), y = Math.round(pos[1]);
+      if (x !== box.x || y !== box.y) { box.x = x; box.y = y; moved = true; }
+    }
+    if (moved) onMoved();
+  };
+
+  /* Wires are the page's to make, so the library is let make or break one only for us. */
+  Box.prototype.onConnectInput = () => busy > 0;
+  Box.prototype.disconnectInput = () => false;
+
+  function toLevel(e) {
+    const r = canvas.getBoundingClientRect();
+    return view.ds.convertCanvasToOffset([e.clientX - r.left, e.clientY - r.top]);
+  }
+  const boxAt = (p, margin) => graph.getNodeOnPos(p[0], p[1], undefined, margin);
+  function wireAt(p) {
+    for (const l of Object.values(graph.links)) {
+      const a = graph.getNodeById(l.origin_id).getConnectionPos(false, l.origin_slot);
+      const b = graph.getNodeById(l.target_id).getConnectionPos(true, l.target_slot);
+      for (let t = 0.03; t < 0.98; t += 0.02) {
+        const c = view.computeConnectionPoint(a, b, t, LiteGraph.RIGHT, LiteGraph.LEFT);
+        if (Math.hypot(c[0] - p[0], c[1] - p[1]) < 8 / view.ds.scale) return l.wire;
+      }
+    }
+    return null;
+  }
+
+  /* Anywhere on a wire picks it; the library only answers on its middle dot. */
+  let pressedOn = null;
+  view.onMouse = (e) => {
+    if (e.which !== 1) return false;
+    const p = [e.canvasX, e.canvasY];
+    pressedOn = boxAt(p, 12) ? "box" : null;
+    if (pressedOn || e.ctrlKey) return false;
+    const wire = wireAt(p);
+    if (wire) { pressedOn = "wire"; personPicked({ wire: wire.id }); return true; }
+    if (picked && picked.wire) personPicked(null);
+    return false;
+  };
+  canvas.addEventListener("dblclick", (e) => { if (!viewOnly && !pressedOn) onBlank(...toLevel(e)); });
+
+  /* A wire let go of over a box joins the two, wherever on the box that is. */
+  const up = view.processMouseUp;
+  view.processMouseUp = function (e) {
+    const start = view.connecting_node, backwards = !!view.connecting_input, one = oneOfSeveral;
+    oneOfSeveral = null;
+    const result = up.call(this, e);
+    if (one && one.node.pos[0] === one.x && one.node.pos[1] === one.y) personPicked({ boxes: [one.node.box.id] });
+    if (start) {
+      const end = boxAt(toLevel(e), 8);
+      if (end && end !== start) onJoin(...(backwards ? [end.box.id, start.box.id] : [start.box.id, end.box.id]));
+    }
+    return result;
+  };
+
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = canvas.getBoundingClientRect();
+    view.ds.changeScale(view.ds.scale * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), [e.clientX - r.left, e.clientY - r.top]);
+    view.setDirty(true, true);
+  }, { passive: false });
+
+  if (viewOnly) fingers();
+  else {
+    view.processMouseWheel = () => {};
+    view.options.skip_events = false;
+    view.bindEvents();
+    canvas.addEventListener("keydown", (e) => { if ((e.key === "Delete" || e.key === "Backspace") && picked) { e.preventDefault(); e.stopImmediatePropagation(); onDelete(); } }, true);
+  }
+
+  /* Looking only: one finger or the mouse moves, two fingers zoom, a tap picks, a second tap opens. The library has no such zoom. */
+  function fingers() {
+    const down = new Map();
+    let moved = 0, spread = 0, lastTap = 0, lastBox = null;
+    const at = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); down.set(e.pointerId, at(e)); if (down.size === 1) moved = 0; spread = 0; });
+    canvas.addEventListener("pointermove", (e) => {
+      const old = down.get(e.pointerId);
+      if (!old) return;
+      const now = at(e);
+      down.set(e.pointerId, now);
+      moved += Math.hypot(now[0] - old[0], now[1] - old[1]);
+      view.ds.offset[0] += (now[0] - old[0]) / down.size / view.ds.scale;
+      view.ds.offset[1] += (now[1] - old[1]) / down.size / view.ds.scale;
+      if (down.size === 2) {
+        const [a, b] = [...down.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (spread) view.ds.changeScale(view.ds.scale * d / spread, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+        spread = d;
+      }
+      view.setDirty(true, true);
+    });
+    const end = (e) => {
+      if (down.delete(e.pointerId) && !down.size && moved < 8 && e.type === "pointerup") {
+        const p = toLevel(e), node = boxAt(p), wire = !node && wireAt(p);
+        const again = node && node.box === lastBox && Date.now() - lastTap < 400;
+        lastTap = Date.now(); lastBox = node && node.box;
+        personPicked(node ? { boxes: [node.box.id] } : wire ? { wire: wire.id } : null);
+        if (again) onOpen(node.box.id);
+      }
+      spread = 0;
+    };
+    canvas.addEventListener("pointerup", end);
+    canvas.addEventListener("pointercancel", end);
+  }
+
+  function fit() {
+    resize();
+    if (!level.boxes.length) { view.ds.reset(); view.setDirty(true, true); return; }
+    const all = [...nodes.values()], pad = 40;
+    const x0 = Math.min(...all.map((n) => n.pos[0])) - pad, y0 = Math.min(...all.map((n) => n.pos[1])) - TITLE - pad;
+    const x1 = Math.max(...all.map((n) => n.pos[0] + n.size[0])) + pad, y1 = Math.max(...all.map((n) => n.pos[1] + n.size[1])) + pad;
+    const s = Math.max(Math.min(canvas.clientWidth / (x1 - x0), canvas.clientHeight / (y1 - y0), 1.2), view.ds.min_scale);
+    view.ds.scale = s;
+    view.ds.offset[0] = canvas.clientWidth / s / 2 - (x0 + x1) / 2;
+    view.ds.offset[1] = canvas.clientHeight / s / 2 - (y0 + y1) / 2;
+    view.setDirty(true, true);
+  }
+
+  view.startRendering();
+  return {
+    /* Show another level, or the same one as it was at another time. */
+    open(next, { keepView = false } = {}) { level = next; picked = null; show(); if (!keepView) fit(); },
+    show, fit,
+    /* Only words changed, on these boxes: cheap enough for every letter typed. */
+    redress(ids) { for (const id of ids) dress(nodes.get(id)); view.setDirty(true, true); },
+    pick(next) { picked = next; mark(); },
+    focus() { canvas.focus(); },
+    get picked() { return picked; },
+    get zoom() { return view.ds.scale; },
+    get offset() { return [...view.ds.offset]; },
+    get namesDrawn() { return [...nodes.values()].every((n) => n.namesDrawn); },
+    arrange() {
+      ours(() => graph.arrange(70));
+      graph.onAfterChange();
+      fit();
+    },
+    /* A clear place for a new box, as near as can be to the middle of what is seen. */
+    freePlace() {
+      const [x0, y0] = view.ds.convertCanvasToOffset([canvas.clientWidth / 2, canvas.clientHeight / 2]).map((v, i) => v - [WIDTH / 2, 40][i]);
+      const taken = (x, y) => [...nodes.values()].some((n) => x < n.pos[0] + n.size[0] + 30 && x + WIDTH + 30 > n.pos[0] && y - TITLE < n.pos[1] + n.size[1] + 20 && y + 90 > n.pos[1] - TITLE);
+      for (let ring = 0; ring < 40; ring++)
+        for (let i = -ring; i <= ring; i++) for (const [a, b] of [[ring, i], [i, ring], [-ring, i], [i, -ring]])
+          if (!taken(x0 + a * 90, y0 + b * 50)) return [x0 + a * 90, y0 + b * 50];
+      return [x0, y0];
+    },
+    /* Where something is on the page, for the checks: a box's title, one of its two empty points, or a wire's middle. */
+    where(id, side) {
+      const r = canvas.getBoundingClientRect(), node = nodes.get(id);
+      let p;
+      if (!node) {
+        const l = linkOf(id);
+        p = view.computeConnectionPoint(nodes.get(l.wire.from).getConnectionPos(false, l.origin_slot), nodes.get(l.wire.to).getConnectionPos(true, l.target_slot), 0.35, LiteGraph.RIGHT, LiteGraph.LEFT);
+      } else if (side) p = node.getConnectionPos(side === "in", (side === "in" ? node.inputs : node.outputs).findIndex((s) => !s.wire));
+      else p = [node.pos[0] + 90, node.pos[1] - 14];
+      const c = view.ds.convertOffsetToCanvas(p);
+      return [c[0] + r.left, c[1] + r.top];
+    },
+  };
+}
