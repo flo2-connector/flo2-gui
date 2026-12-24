@@ -14,5 +14,19 @@
 
 ## What this repository is
 
-The page at flo2.io where a person sees, starts and changes a design as boxes and wires. Nothing of the product is
-built yet. `trials/` holds throwaway trials that answer a design question; do not build on them.
+The page at flo2.io where a person sees, starts and changes a design as boxes and wires. An author or a DM is meant to change a
+story's parts on the same page later, so nothing about designs goes in the drawing part.
+
+- `page/`: the page. Plain files, no build step. `drawing.js` is the only file that touches the library that draws, and knows
+  nothing of designs. `designs.js` holds the names and rules of designs. `keep-in-browser.js` is the first place a drawing is
+  opened from and saved to; `docs/load-and-save.md` says what any such place must do.
+- **The drawing tells the page only what a person did, never what the program did itself.** Breaking this once made every field
+  lose its focus after one letter.
+- `check/`: the checks, in Chrome and in Firefox. Fields are typed in one key press per letter, never as a whole sentence.
+- `trials/`: throwaway trials that answered a design question. Do not build on them.
+
+    python3 serve.py            # the page at http://localhost:8770/, under flo2.io's own page policy
+    bash check/all.sh           # Chrome; needs node 22 and google-chrome
+    python3 check/firefox.py    # Firefox; needs geckodriver
+
+Nothing here is on flo2.io yet.
