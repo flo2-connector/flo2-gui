@@ -1,19 +1,25 @@
 /* Keeps the drawing in this browser until it is saved to flo2. One of the places a drawing can be opened from and saved to; what
    any such place must do is in docs/load-and-save.md. */
-const KEY = "flo2-drawing", UNREADABLE = "flo2-drawing-unreadable", FORMAT = 1;
+import { fromFirstFormat } from "./designs.js";
+const KEY = "flo2-drawing", ASIDE = "flo2-drawing-before", UNREADABLE = "flo2-drawing-unreadable", FORMAT = 2;
 
 function read(text) {
-  const kept = JSON.parse(text);
-  if (kept.format !== FORMAT || !Array.isArray(kept.drawing.top.boxes) || !Array.isArray(kept.drawing.top.wires)) throw new Error("not a drawing this page can read");
-  return kept.drawing;
+  const { format, drawing } = JSON.parse(text);
+  if (![1, FORMAT].includes(format) || !Array.isArray(drawing.top.boxes) || !Array.isArray(drawing.top.wires)) throw new Error("not a drawing this page can read");
+  return format === FORMAT ? { drawing } : { ...fromFirstFormat(drawing), old: true };
 }
 
 export const inBrowser = {
-  /* The drawing left here, or null. One that cannot be read is put aside, never written over. */
+  /* The drawing left here, or null. One that cannot be read is put aside, never written over; so is one from before it was
+     changed to how drawings are now. */
   async open() {
     const text = localStorage.getItem(KEY);
     if (!text) return null;
-    try { return read(text); } catch {
+    try {
+      const { drawing, said, old } = read(text);
+      if (old) localStorage.setItem(ASIDE, text);
+      return { drawing, said };
+    } catch {
       localStorage.setItem(UNREADABLE, text);
       localStorage.removeItem(KEY);
       throw new Error("The drawing left in this browser could not be read, so it was put aside and this one starts empty.");
@@ -22,6 +28,6 @@ export const inBrowser = {
   async save(drawing) { localStorage.setItem(KEY, JSON.stringify({ format: FORMAT, drawing })); },
   /* The same drawing changed in another tab. */
   onChangedElsewhere(tell) {
-    addEventListener("storage", (e) => { if (e.key === KEY && e.newValue) try { tell(read(e.newValue)); } catch { /* the other tab says so itself */ } });
+    addEventListener("storage", (e) => { if (e.key === KEY && e.newValue) try { tell(read(e.newValue).drawing); } catch { /* the other tab says so itself */ } });
   },
 };

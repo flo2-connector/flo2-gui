@@ -11,8 +11,12 @@ export const KINDS = {
   outside: { label: "Outside system", shape: "cut", color: "#5a5548", asks: "What is it, and what does it do here?" },
 };
 
-/* People and outside systems stand around the design, so they are drawn at the top and nowhere inside a part. */
-export const kindsAt = (depth) => (depth ? ["part"] : Object.keys(KINDS));
+/* The most a design takes (flo2's gateway, drawing-table.ts). */
+export const MOST = { name: 80, text: 10000 };
+
+/* At the top stands one part, the whole system, with the people and outside systems it deals with around it. Its parts go inside. */
+export const kindsAt = (depth) => (depth ? ["part"] : ["person", "outside"]);
+export const systemOf = (drawing) => drawing.top.boxes.find((b) => b.kind === "part");
 
 export const FLOWS = {
   forward: (a, b) => `From ${a} to ${b}`,
@@ -20,12 +24,33 @@ export const FLOWS = {
   both: () => "Both ways",
 };
 
-export const newDrawing = () => ({ id: newId("drawing"), name: "", top: { boxes: [], wires: [] } });
-
 export const newBox = (kind, x, y) => ({
   id: newId("box"), kind, name: "", text: "", x: Math.round(x), y: Math.round(y),
   ...(KINDS[kind].holds ? { inside: { boxes: [], wires: [] } } : {}),
 });
+
+export const newDrawing = () => ({ id: newId("drawing"), top: { boxes: [newBox("part", 0, 0)], wires: [] } });
+/* The same drawing under a new id, so that flo2 takes it for another design. */
+export const asAnother = (drawing) => { const { saved, ...rest } = drawing; return { ...rest, id: newId("drawing") }; };
+export const isUntouched = (drawing) => { const [b, ...more] = drawing.top.boxes; return !more.length && !b.name && !b.text && !b.inside.boxes.length; };
+
+/* A drawing from when parts could stand side by side at the top and the drawing had the name. One part that has the drawing's
+   name, or where only one of the two is named, is the system; otherwise the parts go inside a new one. */
+export function fromFirstFormat({ id, name = "", top }) {
+  const parts = top.boxes.filter((b) => b.kind === "part"), around = top.boxes.filter((b) => b.kind !== "part");
+  const said = name.trim(), only = parts.length === 1 && parts[0], its = only && only.name.trim();
+  if (only && (!said || !its || said.toLowerCase() === its.toLowerCase()))
+    return { drawing: { id, top: { ...top, boxes: top.boxes.map((b) => (b === only && !its ? { ...b, name } : b)) } } };
+  const inside = new Set(parts.map((b) => b.id)), within = (w) => inside.has(w.from) && inside.has(w.to);
+  const middle = (key) => parts.reduce((sum, b) => sum + b[key], 0) / (parts.length || 1);
+  const system = { ...newBox("part", middle("x"), middle("y")), name, inside: { boxes: parts, wires: top.wires.filter(within) } };
+  while (around.some((b) => Math.abs(b.x - system.x) < 260 && Math.abs(b.y - system.y) < 170)) system.y += 60;
+  const crossing = top.wires.filter((w) => !within(w)).map((w) => ({ ...w, from: inside.has(w.from) ? system.id : w.from, to: inside.has(w.to) ? system.id : w.to }));
+  return {
+    drawing: { id, top: { boxes: [system, ...around], wires: crossing } },
+    said: parts.length ? `A drawing now starts with one box for the whole system, so your parts are inside "${said || "it"}".${crossing.length ? " People and outside systems are joined to the whole system now." : ""}` : "",
+  };
+}
 
 export const nameOf = (box) => box.name.trim() || `Unnamed ${KINDS[box.kind].label.toLowerCase()}`;
 export const wireName = (wire) => wire.name.trim() || "unnamed";

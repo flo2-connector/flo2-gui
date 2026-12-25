@@ -8,8 +8,8 @@ const here = dirname(fileURLToPath(import.meta.url)), out = join(here, "out");
 mkdirSync(out, { recursive: true });
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function start(port) {
-  const server = spawn("python3", [join(here, "..", "serve.py"), String(port)]);
+export async function start(port, gateway) {
+  const server = spawn("python3", [join(here, "..", "serve.py"), String(port), ...(gateway ? [gateway] : [])]);
   const profile = mkdtempSync(join(tmpdir(), "flo2-gui-check-"));
   const chrome = spawn("google-chrome", ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--user-data-dir=" + profile, "about:blank"]);
   const url = await new Promise((r) => { let s = ""; chrome.stderr.on("data", (d) => { s += d; const m = s.match(/ws:\/\/\S+/); if (m) r(m[0]); }); });
@@ -31,7 +31,7 @@ export async function start(port) {
   });
   const ready = async () => { for (let i = 0; i < 60; i++) { await sleep(50); if (await b.run("!!window.page").catch(() => false)) { await sleep(150); return; } } throw new Error("the page did not start: " + b.troubles.join(" | ")); };
   /* A new tab in the same browser, so with whatever the last one left behind; fresh: true empties it first. */
-  b.open = async ({ width = 1280, height = 760, scale = 1, phone = false, fresh = true, drawing } = {}) => {
+  b.open = async ({ width = 1280, height = 760, scale = 1, phone = false, fresh = true, drawing, into } = {}) => {
     target = (await send("Target.createTarget", { url: "about:blank" }, null)).targetId;
     s = (await send("Target.attachToTarget", { targetId: target, flatten: true }, null)).sessionId;
     for (const d of ["Page", "Runtime", "Log", "Network"]) await send(d + ".enable");
@@ -40,9 +40,12 @@ export async function start(port) {
     if (fresh) await send("Storage.clearDataForOrigin", { origin: new URL(b.address).origin, storageTypes: "local_storage" });
     b.troubles.length = b.requests.length = 0;
     await send("Page.navigate", { url: b.address }); await ready();
-    if (drawing) { await b.keep(typeof drawing === "string" ? drawing : JSON.stringify({ format: 1, drawing })); await b.reload(); }
+    if (drawing) { await b.keep(typeof drawing === "string" ? drawing : JSON.stringify({ format: 2, drawing })); await b.reload(); }
+    if (into) await b.into(into);
     return { target, session: s };
   };
+  /* Look inside, and wait until that has been drawn. */
+  b.into = async (id) => { await b.run(`page.drawing.pick(null);page.look(${JSON.stringify(id)})`); await sleep(150); };
   b.use = (tab) => { ({ target, session: s } = tab); return send("Target.activateTarget", { targetId: target }, null); };
   b.reload = async () => { await send("Page.reload"); await sleep(200); await ready(); };
   b.keep = (text) => b.run(`localStorage.setItem("flo2-drawing", ${JSON.stringify(text)})`);
