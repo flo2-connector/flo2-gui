@@ -1,5 +1,5 @@
-// The checks of drawing on a blank page. One part each, so they can run side by side; see all.sh.
-import { start, sleep } from "./browser.mjs";
+// The page's own checks, in the browser BROWSER names. One part each, so they can run side by side; see all.sh.
+import { start, sleep, BROWSER } from "./browser.mjs";
 
 const wire = (id, from, to, more = {}) => ({ id, from, to, name: "", text: "", flow: "forward", offers: "from", ...more });
 const box = (id, x, y, more = {}) => ({ id, kind: "part", name: id, text: "", x, y, inside: { boxes: [], wires: [] }, ...more });
@@ -16,6 +16,7 @@ const parts = {
     check("a new drawing is one box, the whole system, asking for its name", await b.run("page.design.top.boxes.length===1 && document.querySelector('#panel h2').textContent==='The whole system' && document.activeElement===document.querySelector('#panel input')"));
     await b.type("Garden"); await b.press("#panel textarea"); await b.type("Keeps the beds watered.");
     const sys = (await b.top()).boxes[0].id, inside = () => b.run(`page.${IN}`);
+    check("the page leads back to the person's designs, and search engines are told to leave it out", await b.run("document.querySelector('header a').getAttribute('href')==='/account/' && document.querySelector('meta[name=robots]').content==='noindex'"));
     check("only people and outside systems are added around it", (await b.run("[...document.querySelectorAll('#palette button')].map(x=>x.textContent).join()")) === "Person,Outside system");
     await b.press("#palette button:nth-of-type(1)"); await b.type("Gardener");
     await b.press("#palette button:nth-of-type(2)"); await b.type("Weather service");
@@ -35,7 +36,7 @@ const parts = {
     await b.shot("1-overview");
     await sleep(400); await b.click([c[0] + 330, c[1] + 330], { count: 2 });
     check("a double-click beside the system adds nothing, and says where parts go", (await b.top()).boxes.length === 3 && /Parts go inside/.test(await b.text("#message")), await b.text("#message"));
-    await b.click(await b.where(sys)); await b.key("Delete", 46);
+    await b.click(await b.where(sys)); await b.key("Delete");
     check("the whole system can't be deleted, and the page says why", (await b.top()).boxes.length === 3 && /whole system, so it stays/.test(await b.text("#message")) && !(await b.run("[...document.querySelectorAll('#panel button')].some(x=>x.textContent==='Delete')")));
     await sleep(400); await b.click(await b.where(gardener), { count: 2 });
     check("a person has no inside to look into", (await b.run("page.path.length")) === 0);
@@ -94,7 +95,7 @@ const parts = {
     check("the page says it is saved, as what, and what to say in a chat", (await b.text("#panel h2")) === 'Saved as "Watering"' && /Open my flo2 design "Watering"/.test(await b.text("#panel .said")) && (await b.text("#kept")) === "Saved to flo2", await b.text("#panel h2"));
     await b.shot("4-saved");
     const held = await b.run("JSON.stringify(page.design)"), at = await b.where("ann");
-    await b.drag(at, [at[0] + 60, at[1] + 30]); await b.click(await b.where("ann")); await b.key("Delete", 46); await b.drag(await b.where("mains"), await b.where("sys")); await b.key("z", 90, 2);
+    await b.drag(at, [at[0] + 60, at[1] + 30]); await b.click(await b.where("ann")); await b.key("Delete"); await b.drag(await b.where("mains"), await b.where("sys")); await b.key("z", 2);
     await b.run("page.drawing.pick(null)"); await b.click(await b.where("ann"));
     check("a saved drawing can be read and not changed", (await b.run("JSON.stringify(page.design)")) === held && await b.run("document.querySelector('#panel input').value==='Ann' && document.querySelector('#panel input').readOnly"), await b.text("#panel"));
     await sleep(400); await b.click(await b.where("sys"), { count: 2 });
@@ -124,7 +125,7 @@ const parts = {
     await b.open({ drawing: pumps() }); await flo2([{ status: 409, body: { error: 'This drawing was already saved as "Watering", and it has changed since.', saved_as: { name: "Watering", id: "abc" } } }, { status: 201, body: { design: { name: "Watering 2", id: "def" } } }]);
     await b.button("Save to flo2"); await sleep(150);
     check("a drawing saved before and changed since says so", /already saved as/.test(await b.text("#panel")) && !(await b.run("page.design.saved")));
-    await b.button("Make this another design"); await b.key("End", 35); await b.type(" 2"); await b.button("Save to flo2"); await sleep(150);
+    await b.button("Make this another design"); await b.key("End"); await b.type(" 2"); await b.button("Save to flo2"); await sleep(150);
     check("and can be made another design, under a new id", await b.run("page.design.saved.name==='Watering 2' && asked[1].body.id!=='d' && asked[1].body.top.boxes[0].name==='Watering 2'"), await b.run("JSON.stringify(asked[1]&&asked[1].body.id)"));
 
     await b.open({ drawing: pumps() }); await flo2([], { signedIn: false });
@@ -134,6 +135,9 @@ const parts = {
     check("back from it, the save they asked for goes on", /works on flo2.io/.test(await b.text("#message")), await b.text("#message"));
     await b.reload(); await sleep(150);
     check("once, not at every reload", (await b.text("#message")) === "", await b.text("#message"));
+    await b.open({ drawing: pumps(), before: "window.Clerk={load:async()=>{},session:null,redirectToSignIn(o){window.sentTo=o}}" });
+    await b.button("Save to flo2"); await sleep(150); await b.reload(); await sleep(150);
+    check("back from it without signing in, they have their drawing and are not sent there again", await b.run("!window.sentTo && !document.getElementById('save').disabled && page.design.id==='d'") && /not signed in/.test(await b.text("#message")), await b.text("#message"));
     check("no errors in the whole run", !b.troubles.length, b.troubles.join(" | "));
   },
 
@@ -170,7 +174,7 @@ const parts = {
     ]) {
       await b.open({ drawing: pumps(), into: top ? null : "sys" }); await b.run(first);
       const before = await b.value(field);
-      await b.press(field); await b.key("End", 35, 2); await b.type(" temperature");
+      await b.press(field); await b.key("End", 2); await b.type(" temperature");
       const shown = await b.value(field), held = await b.run("page." + at), kept = await b.run(`(()=>{const design=JSON.parse(localStorage.getItem('flo2-drawing')).drawing;return ${at}})()`);
       check(`${name} takes a whole word from one click, and it is kept`, [shown, held, kept].every((x) => x === before + " temperature"), [shown, held, kept].join(" | "));
     }
@@ -180,9 +184,8 @@ const parts = {
     const pick = (what) => `page.drawing.pick(null);[...document.querySelectorAll('#panel .list button')].find((x)=>x.textContent${what}).click()`;
     const tank = `${IN}.boxes[0]`;
     await b.open({ drawing: pumps(), into: "sys" }); await b.run(pick("==='tank'")); await b.press("#panel textarea");
-    for (const s of ["に", "にほ", "にほん"]) await b.send("Input.imeSetComposition", { text: s, selectionStart: s.length, selectionEnd: s.length });
-    await b.send("Input.insertText", { text: "日本" });
-    check("typing that builds characters up arrives whole", (await b.value("#panel textarea")) === "日本" && (await b.run(`page.${tank}.text`)) === "日本", await b.value("#panel textarea"));
+    if (b.fingers) await b.compose(["に", "にほ", "にほん"], "日本");
+    if (b.fingers) check("typing that builds characters up arrives whole", (await b.value("#panel textarea")) === "日本" && (await b.run(`page.${tank}.text`)) === "日本", await b.value("#panel textarea"));
 
     await b.open({ drawing: pumps(), into: "sys" });
     await b.run("(()=>{const p=document.getElementById('panel'),r=p.replaceChildren.bind(p);window.told=0;p.replaceChildren=(...a)=>{told++;return r(...a)}})()");
@@ -191,8 +194,31 @@ const parts = {
     await b.run("told=0;page.drawing.show();page.drawing.redress(['tank']);page.drawing.arrange();page.drawing.fit();page.drawing.pick({boxes:['pump']})"); await sleep(100);
     check("what the program does itself is never told", (await b.run("told")) === 0, await b.run("told"));
 
+    /* Leaving a field sets off work on the page while the button is still down. Safari then lost the press. */
+    const lost = [];
+    for (const id of ["undo", "arrange", "fit", "clear", "save", "open"]) {
+      await b.open({ drawing: pumps(), into: "sys" }); await b.click(await b.where("tank")); await b.press("#panel input"); await b.type("x");
+      await b.run(`window.pressed=0;document.addEventListener('click',(e)=>{if(e.target.id===${JSON.stringify(id)}){pressed++;e.stopPropagation()}},true);0`);
+      await b.press("#" + id); if ((await b.run("pressed")) !== 1) lost.push(id);
+    }
+    check("a button pressed straight after typing takes the first press", !lost.length, "lost: " + lost.join());
     await b.open({ drawing: pumps(), into: "sys" }); await b.click(await b.where("tank"));
-    await b.press("#panel input"); await b.key("End", 35); await b.type(" two"); await b.key("Backspace", 8);
+    const light = [await b.lightness("#panel input"), await b.lightness("#panel textarea"), await b.lightness("#panel select"), await b.lightness("#panel button")];
+    check("every field, list and button is dark, as the page is", light.every((x) => x < 90), light.join());
+
+    /* Every step of the path can be pressed, whatever the width of the window. */
+    const deep = pumps(), cramped = []; deep.top.boxes[0].inside.boxes[1].name = "The pump that takes water up the hill";
+    for (const width of [360, 390, 620, 800, 1000, 1280]) {
+      await b.open({ width, height: 780, drawing: deep, into: "sys" }); await b.click(await b.where("pump"), { count: 2 }); await sleep(100);
+      const lost = await b.run("[...document.querySelectorAll('#trail>*,.tools button')].filter((e)=>e.offsetParent).filter((e)=>{const r=e.getBoundingClientRect();return r.width<8||r.right>innerWidth||document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==e}).map((e)=>e.textContent).join('/')");
+      if (lost || (await b.run("page.path.length")) !== 2) cramped.push(width + ": " + lost);
+    }
+    check("every step of the path and every button is there to press, in a narrow window too", !cramped.length, cramped.join(" | "));
+    await b.open({ drawing: pumps() }); await b.click(await b.where("sys")); await b.press("#panel input"); await b.key("End"); await b.type(" two");
+    check("a new name is in the box's list of interfaces at once", /two → Mains/.test(await b.text("#panel .list")), await b.text("#panel .list"));
+
+    await b.open({ drawing: pumps(), into: "sys" }); await b.click(await b.where("tank"));
+    await b.press("#panel input"); await b.key("End"); await b.type(" two"); await b.key("Backspace");
     check("Backspace while typing takes a letter and not the box", (await b.run(`page.${tank}.name`)) === "tank tw");
     await sleep(350); await b.click(await b.where("pump")); await b.press("#undo");
     check("a run of typing, then picking another box, is undone in one step", (await b.run(`page.${tank}.name`)) === "tank", await b.run(`page.${tank}.name`));
@@ -222,16 +248,16 @@ const parts = {
     check("each flow is drawn in its own way", seen.size === 3);
     await b.run("(()=>{const s=document.querySelectorAll('#panel select')[1];s.value='to';s.dispatchEvent(new Event('change'))})()");
     check("the side that offers a wire can be changed", (await b.run("page.design.top.boxes[0].inside.wires[0].offers")) === "to");
-    await sleep(400); await b.click(await b.where("w1")); await b.key("Delete", 46);
+    await sleep(400); await b.click(await b.where("w1")); await b.key("Delete");
     check("Delete takes away a picked wire and leaves its boxes", await b.run("page.design.top.boxes[0].inside.wires.length===0 && page.design.top.boxes[0].inside.boxes.length===3"));
-    await b.key("z", 90, 2);
+    await b.key("z", 2);
     check("Ctrl+Z brings it back as it was", await b.run("page.design.top.boxes[0].inside.wires[0].flow==='both' && page.design.top.boxes[0].inside.wires[0].offers==='to'"));
-    await sleep(400); await b.click(await b.where("pump")); await b.key("Backspace", 8);
+    await sleep(400); await b.click(await b.where("pump")); await b.key("Backspace");
     check("deleting a box takes its wires, and all that was inside it", await b.run("page.design.top.boxes[0].inside.boxes.length===2 && page.design.top.boxes[0].inside.wires.length===0"));
-    await b.key("z", 90, 2);
+    await b.key("z", 2);
     check("undo brings back all three", await b.run("page.design.top.boxes[0].inside.wires.length===1 && page.design.top.boxes[0].inside.boxes.find(x=>x.id==='pump').inside.boxes[0].name==='motor'"));
-    await b.key("z", 90, 10); check("Ctrl+Shift+Z does it again", (await b.run("page.design.top.boxes[0].inside.boxes.length")) === 2);
-    await b.key("z", 90, 2);
+    await b.key("z", 10); check("Ctrl+Shift+Z does it again", (await b.run("page.design.top.boxes[0].inside.boxes.length")) === 2);
+    await b.key("z", 2);
     await sleep(400); await b.click(await b.where("tank")); await sleep(350); await b.click(await b.where("bed"), { modifiers: 8 });
     check("Shift and a click pick a second box", (await b.text("#panel h2")) === "2 boxes", await b.text("#panel h2"));
     const p = await b.where("tank"); await b.drag(p, [p[0] + 40, p[1]]);
@@ -245,7 +271,7 @@ const parts = {
     check("two boxes can be joined without the mouse on the drawing", (await b.run("page.design.top.boxes[0].inside.wires.length")) === 2);
     const c = (await b.middle("#canvas")).map((v, i) => v + [140, -90][i]);
     const under = `(()=>{const r=document.getElementById('canvas').getBoundingClientRect(),z=page.drawing.zoom,o=page.drawing.offset;return [(${c[0]}-r.x)/z-o[0],(${c[1]}-r.y)/z-o[1]]})()`;
-    const u1 = await b.run(under); await b.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: c[0], y: c[1], deltaX: 0, deltaY: -240 }); await sleep(150); const u2 = await b.run(under);
+    const u1 = await b.run(under); await b.wheel(c, -240); const u2 = await b.run(under);
     check("the wheel zooms on the point under the mouse", Math.hypot(u1[0] - u2[0], u1[1] - u2[1]) < 1);
     await b.button("Start over"); check("Start over leaves one empty box, the whole system", await b.run("page.design.top.boxes.length===1 && !page.design.top.boxes[0].name && !page.design.top.boxes[0].inside.boxes.length"));
     await b.press("#undo"); check("and Undo brings the drawing back", (await b.run("page.design.top.boxes[0].inside.boxes.length")) === 3);
@@ -261,14 +287,14 @@ const parts = {
     check("the page says it is kept", (await b.text("#kept")) === "Kept in this browser");
     await b.open({ fresh: false }); await b.press("#palette button"); await b.type("From the other tab"); await sleep(200);
     await b.use(one);
-    check("a second tab's change shows in the first", await b.run("page.design.top.boxes.some(x=>x.name==='From the other tab')"));
+    check("a second tab's change shows in the first", await b.until("page.design.top.boxes.some(x=>x.name==='From the other tab')"));
 
     await b.open({ drawing: '{"format":1,"drawing":{"half' });
     check("a drawing that cannot be read is put aside, and the page says so", (await b.run("localStorage.getItem('flo2-drawing-unreadable')")) === '{"format":1,"drawing":{"half' && /put aside/.test(await b.text("#message")), await b.text("#message"));
     await b.press("#palette button"); await b.type("Still works");
     check("and the page still works", (await b.run("page.design.top.boxes[1].name")) === "Still works");
 
-    await b.open(); await b.run("Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError')}");
+    await b.open(); await b.run("Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError')};0");
     await b.press("#palette button"); await sleep(100);
     check("when it cannot be kept, the page says so plainly", /^Not kept: this browser has no room/.test(await b.text("#kept")), await b.text("#kept"));
 
@@ -278,23 +304,108 @@ const parts = {
     check("words that look like a page's code stay words", await b.run("!document.querySelector('#panel b,#panel script,#trail img') && document.querySelector('#panel input').value==='<b>x</b>'"));
   },
 
+  /* Opening a design from flo2, with a flo2 that answers as the real one does. The real one: end-to-end.mjs. */
+  async open(b, check) {
+    const flo2 = (answers, { signedIn = true } = {}) => `window.asked=[]; window.answers=${JSON.stringify(answers)};
+      window.Clerk={load:async()=>{},session:${signedIn}?{getToken:async()=>'tok'}:null,redirectToSignIn(o){window.sentTo=o}};
+      window.fetch=async(url,o)=>{asked.push({url,method:o.method,body:o.body&&JSON.parse(o.body)});const a=(answers[url]||[{status:404,body:{error:'There is no such design among yours.'}}]);const one=a.length>1?a.shift():a[0];if(!one.status)throw new TypeError('gone');return{status:one.status,ok:one.status<300,json:async()=>one.body}}`;
+    const level = (boxes = [], wires = []) => ({ boxes, wires }), unplaced = (id, more) => { const { x, y, ...rest } = box(id, 0, 0, more); return rest; };
+    /* As a chat may leave a design: two parts at the top, one box added since the others were placed, a level nobody ever placed, a wire that says little. */
+    const top = level([box("cmp:pump", 0, 0, { text: "Moves water.", inside: level([unplaced("cmp:motor"), unplaced("cmp:seal"), unplaced("cmp:hall"), unplaced("cmp:fan"), unplaced("cmp:lid")], [wire("ifc:turns", "cmp:motor", "cmp:seal")]) }), box("cmp:bed", 500, 40), unplaced("cmp:valve", { name: "valve" }), { ...ann(), id: "act:ann" }, unplaced("cmp:mix"), unplaced("cmp:feed")],
+      [wire("ifc:dose", "cmp:feed", "cmp:mix"), wire("ifc:into", "cmp:mix", "cmp:bed"), wire("ifc:water", "cmp:pump", "cmp:bed", { name: "water", flow: "unsaid", ends: { offered: ["motor"], used: ["cmp:bed"] } })]);
+    const design = (more) => ({ status: 200, body: { design: { name: "Watering", id: "abc" }, may_move: true, top, not_drawn: ['The interface "spare" is joined to no part.'], ...more } });
+    const URL = "/api/drawings/abc", kept = { [URL + "/places"]: [{ status: 200, body: { kept: 1 } }] };
+    const boxAt = (id) => b.run(`(({x,y})=>[x,y])(page.design.top.boxes.find((b)=>b.id===${JSON.stringify(id)}))`);
+
+    await b.open({ design: "abc", before: flo2({ [URL]: [design()], ...kept }) });
+    check("a design is opened by its address, under its own name", (await b.text("#trail")) === "Watering" && (await b.run("document.title")) === "Watering · flo2" && JSON.stringify(await b.run("asked.map((a)=>a.method+' '+a.url)")) === '["GET /api/drawings/abc"]', await b.text("#panel"));
+    check("placed boxes are where they were left", JSON.stringify([await boxAt("cmp:pump"), await boxAt("cmp:bed"), await boxAt("act:ann")]) === "[[0,0],[500,40],[0,320]]");
+    const [vx, vy] = await boxAt("cmp:valve");
+    check("a box nobody placed stands beside them", vx >= 730 && vy >= 0, vx + "," + vy);
+    const [fx, fy] = await boxAt("cmp:feed"), [mx] = await boxAt("cmp:mix");
+    check("several of them follow their own wires there, and none lies on another", fx >= 730 && fy === 0 && mx > fx && vy > 0 && vx >= 730, JSON.stringify([fx, fy, mx, vx, vy]));
+    check("nothing is written by opening it, and there is nothing to undo", (await b.run("asked.length")) === 1 && await b.run("document.getElementById('undo').disabled"));
+    check("what a picture can't show is said", /not drawn: 1/.test(await b.text("#panel summary")) && /"spare" is joined to no part/.test(await b.text("#panel details")));
+    check("saving, starting over and adding are not offered", await b.run("['save','clear','palette'].every(i=>document.getElementById(i).hidden)"));
+    await b.shot("6-opened");
+    await b.click(await b.where("ifc:water"));
+    check("a wire says which way only if the design does, and what it joins further inside", (await b.run("document.querySelector('#panel select').selectedOptions[0].textContent")) === "The design does not say" && /Offered by motor. Used by cmp:bed./.test(await b.text("#panel")), await b.text("#panel"));
+
+    const v = await b.where("cmp:valve"); await b.drag(v, [v[0] - 40, v[1] + 90]);
+    const sent = await b.run("asked.at(-1)"), now = await boxAt("cmp:valve");
+    check("moving a box keeps its place, with those nobody had placed", sent.method === "POST" && sent.url === URL + "/places" && Object.keys(sent.body).join() === "places" && Object.keys(sent.body.places).sort().join() === "cmp:fan,cmp:feed,cmp:hall,cmp:lid,cmp:mix,cmp:motor,cmp:seal,cmp:valve" && JSON.stringify([sent.body.places["cmp:valve"].x, sent.body.places["cmp:valve"].y]) === JSON.stringify(now) && now[1] > vy + 40, JSON.stringify(sent));
+    check("and the page says so", (await b.text("#kept")) === "Places kept in flo2");
+    const p = await b.where("cmp:pump"); await b.drag(p, [p[0] + 50, p[1]]);
+    check("the next move sends only the box that moved", (await b.run("Object.keys(asked.at(-1).body.places).join()")) === "cmp:pump");
+    await b.press("#undo");
+    check("undo puts it back, in flo2 too", JSON.stringify(await boxAt("cmp:pump")) === "[0,0]" && JSON.stringify(await b.run("asked.at(-1).body.places")) === '{"cmp:pump":{"x":0,"y":0}}');
+    await b.click(await b.where("cmp:pump")); await b.key("Delete"); await b.drag(await b.where("cmp:pump"), await b.where("cmp:bed"));
+    const c = await b.middle("#canvas"); await sleep(400); await b.click([c[0], c[1] + 250], { count: 2 });
+    check("words, boxes and wires can't be changed", await b.run("page.design.top.boxes.length===6 && page.design.top.wires.length===3 && page.path.length===0"));
+    await b.press("#undo"); await b.click(await b.where("cmp:pump"));
+    check("and read as what they are", await b.run("document.querySelector('#panel textarea').readOnly && document.querySelector('#panel textarea').value==='Moves water.' && /What it does/.test(document.querySelector('#panel').textContent)"));
+    await b.into("cmp:pump");
+    const inner = await b.run("page.design.top.boxes[0].inside.boxes.map((b)=>[b.x,b.y])");
+    check("a level nobody placed is laid out: no box on another, joined ones side by side, the rest in rows", inner.every(([x, y], i) => inner.every(([p, q], j) => i === j || Math.abs(x - p) >= 230 || Math.abs(y - q) >= 60)) && inner[0][0] < inner[1][0] && new Set(inner.slice(2).map(([, y]) => y)).size === 1, JSON.stringify(inner));
+    check("the drawing in this browser is not touched", (await b.run("localStorage.getItem('flo2-drawing')")) === null);
+    await b.shot("6-inside");
+
+    await b.open({ design: "abc", before: flo2({ [URL]: [design()], [URL + "/places"]: [{ status: 502, body: { error: "Where the boxes sit could not be kept just now." } }, { status: 200, body: { kept: 1 } }] }) });
+    const q = await b.where("cmp:bed"); await b.drag(q, [q[0], q[1] + 60]);
+    check("a place that was not kept is said not to be", /Not kept: Where the boxes sit/.test(await b.text("#kept")), await b.text("#kept"));
+    const r = await b.where("act:ann"); await b.drag(r, [r[0] + 30, r[1]]);
+    check("and goes with the next one", (await b.run("['cmp:bed','act:ann'].every((i)=>i in asked.at(-1).body.places)")) && (await b.text("#kept")) === "Places kept in flo2");
+
+    await b.open({ design: "abc", before: flo2({ [URL]: [design({ may_move: false })], ...kept }) });
+    check("a design shared to view says why it does not move", /shared with you to view/.test(await b.text("#panel")), await b.text("#panel"));
+    const w = await b.where("cmp:bed"); await b.drag(w, [w[0] + 60, w[1] + 60]);
+    check("and it does not move", JSON.stringify(await boxAt("cmp:bed")) === "[500,40]" && (await b.run("asked.length===1 && document.getElementById('arrange').disabled")));
+
+    await b.open({ design: "abc", before: flo2({ [URL]: [design({ top: level(), not_drawn: [] })] }) });
+    check("a design with no parts says so", /has no parts yet/.test(await b.text("#empty")), await b.text("#empty"));
+    await b.open({ design: "nope", before: flo2({}) });
+    check("one that is not theirs says so, and nothing can be drawn over it", /There is no such design among yours/.test(await b.text("#panel")) && await b.run("page.design.top.boxes.length===0"), await b.text("#panel"));
+    await b.open({ design: "abc", before: flo2({}, { signedIn: false }) });
+    await b.button("Sign in");
+    check("someone not signed in is asked to, and brought back here", await b.run("sentTo.signInForceRedirectUrl===location.href && asked.length===0"));
+
+    await b.open({ drawing: pumps(), before: flo2({ "/api/designs": [{ status: 200, body: { designs: [{ name: "Watering", graphId: "abc", role: "owner" }, { name: "<b>Attic</b>", graphId: "a/b", role: "viewer" }] } }], [URL]: [design()] }) });
+    await b.press("#open"); await sleep(100);
+    check("their designs are listed by name, to open", JSON.stringify(await b.run("[...document.querySelectorAll('#panel .list a')].map((a)=>[a.textContent,a.getAttribute('href')])")) === '[["<b>Attic</b>","?design=a%2Fb"],["Watering","?design=abc"]]', await b.text("#panel"));
+    await b.press("#panel .list li:nth-of-type(2) a"); await sleep(500);
+    check("one of them opens", (await b.text("#trail")) === "Watering", await b.text("#trail"));
+    await b.press("#open"); await sleep(100); await b.run("[...document.querySelectorAll('#panel a')].find((a)=>a.textContent==='Draw a new design').click()"); await sleep(500);
+    check("and the drawing in this browser is still there to go back to", await b.run("localStorage.getItem('flo2-drawing').includes('\"id\":\"d\"') && document.querySelector('#kept').textContent==='Kept in this browser'"));
+
+    if (b.phones) {
+      await b.open({ width: 390, height: 780, scale: 3, phone: true, design: "abc", before: flo2({ [URL]: [design()], ...kept }) });
+      const f = await b.where("cmp:bed"); await b.tap(f);
+      if (b.fingers) { await b.touch("touchStart", [f]); for (let i = 1; i <= 6; i++) { await b.touch("touchMove", [[f[0] + i * 8, f[1] + i * 8]]); await sleep(20); } await b.touch("touchEnd", []); } await sleep(200);
+      check("on a phone it is looked at, and no box moves", JSON.stringify(await boxAt("cmp:bed")) === "[500,40]" && (await b.run("asked.length")) === 1);
+      await b.shot("6-phone");
+    }
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+
   /* A phone shows a drawing and changes nothing. */
   async phone(b, check) {
     await b.open({ width: 390, height: 780, scale: 3, phone: true, drawing: pumps(), into: "sys" });
     const swipe = async (a, c) => { await b.touch("touchStart", [a]); for (let i = 1; i <= 6; i++) { await b.touch("touchMove", [[a[0] + (c[0] - a[0]) * i / 6, a[1] + (c[1] - a[1]) * i / 6]]); await sleep(20); } await b.touch("touchEnd", []); await sleep(120); };
-    const tap = async (p) => { await b.touch("touchStart", [p]); await b.touch("touchEnd", []); await sleep(80); };
-    check("zoomed out, every box still shows its name", await b.run("page.drawing.zoom < 0.5 && page.drawing.namesDrawn"));
-    await tap(await b.where("tank")); await sleep(450);
+    check("zoomed out, every box still shows its name", await b.run("page.drawing.zoom < 0.5 && page.drawing.namesDrawn"), await b.run("[page.drawing.zoom, page.drawing.namesDrawn].join()"));
+    await b.tap(await b.where("tank")); await sleep(450);
     check("a tap shows a box's details, and they cannot be changed", await b.run("document.querySelector('#panel input').value==='tank' && document.querySelector('#panel input').readOnly"));
     await b.shot("3-phone");
-    const p = await b.where("pump"); await tap(p); await tap(p); await sleep(150);
+    const p = await b.where("pump"); await b.tap(p); await b.tap(p); await sleep(150);
     check("two taps look inside", (await b.run("page.path.join()")) === "sys,pump");
     await b.press("#trail button:nth-of-type(2)");
+    check("and the path at the top leads back up", (await b.run("page.path.join()")) === "sys", await b.run("page.path.join()"));
     const o1 = await b.run("page.drawing.offset"), z1 = await b.run("page.drawing.zoom");
-    await swipe([200, 420], [260, 420]);
-    check("one finger moves the picture", Math.abs((await b.run("page.drawing.offset"))[0] - o1[0]) > 20);
-    await b.touch("touchStart", [[170, 250], [220, 250]]); for (let i = 1; i <= 6; i++) { await b.touch("touchMove", [[170 - i * 10, 250], [220 + i * 10, 250]]); await sleep(20); } await b.touch("touchEnd", []); await sleep(120);
-    check("two fingers zoom", (await b.run("page.drawing.zoom")) > z1 * 1.5);
+    if (b.fingers) {
+      await swipe([200, 420], [260, 420]);
+      check("one finger moves the picture", Math.abs((await b.run("page.drawing.offset"))[0] - o1[0]) > 20);
+      await b.touch("touchStart", [[170, 250], [220, 250]]); for (let i = 1; i <= 6; i++) { await b.touch("touchMove", [[170 - i * 10, 250], [220 + i * 10, 250]]); await sleep(20); } await b.touch("touchEnd", []); await sleep(120);
+      check("two fingers zoom", (await b.run("page.drawing.zoom")) > z1 * 1.5);
+    }
     check("nothing was changed", (await b.run("JSON.stringify(page.design)")) === JSON.stringify(pumps()));
     await b.open({ width: 390, height: 780, scale: 3, phone: true });
     check("with no drawing, a phone says so and offers nothing to change", /There is no drawing here yet/.test(await b.text("#empty")) && await b.run("['save','clear','palette'].every(i=>document.getElementById(i).hidden)"));
@@ -315,10 +426,10 @@ const parts = {
 
 const name = process.argv[2];
 if (!parts[name]) { console.log("parts: " + Object.keys(parts).join(", ")); process.exit(2); }
-const b = await start(18770 + Object.keys(parts).indexOf(name));
+const b = await start(18770 + 20 * ["chromium", "firefox", "webkit"].indexOf(BROWSER) + Object.keys(parts).indexOf(name));
 let failed = 0;
-const check = (what, ok, detail = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}: ${what}${detail !== "" && (!ok || typeof detail === "number" || name === "size") ? "  [" + detail + "]" : ""}`); };
-try { await parts[name](b, check); } catch (e) { failed++; console.log(`FAIL  ${name}: the run stopped: ${e.stack}`); await b.shot("stopped-" + name).catch(() => {}); }
-console.log(`${name}: ${failed ? failed + " failed" : "all passed"}`);
+const check = (what, ok, detail = "") => { if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${BROWSER} ${name}: ${what}${detail !== "" && (!ok || typeof detail === "number" || name === "size") ? "  [" + detail + "]" : ""}`); };
+try { await parts[name](b, check); } catch (e) { failed++; console.log(`FAIL  ${BROWSER} ${name}: the run stopped: ${e.stack}`); await b.shot("stopped-" + name).catch(() => {}); }
+console.log(`${BROWSER} ${name}: ${failed ? failed + " failed" : "all passed"}`);
 await b.stop();
 process.exit(failed ? 1 : 0);

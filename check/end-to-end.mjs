@@ -1,15 +1,17 @@
-// A drawing made by hand in the real page, saved through flo2's real gateway, and read back out of the design through its chat door.
+// A drawing made by hand in the real page, saved through flo2's real gateway, read back out of the design through its chat door, and
+// opened on the page again, where a box a chat added stands beside the others and a moved one stays moved.
 // Once with new designs starting on each engine. Needs, beside what check.mjs needs:
 //   FLO2           a checkout of flo2 with its packages installed
 //   DATABASE_URL   an empty Postgres 17 with flo2's migrations run
 //   REFLOW2_BIN, CORE_BIN   the two engines' programs
+//   LARGE          if set, the exported file of a large design, opened too
 import { spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { start, sleep } from "./browser.mjs";
 
-const { FLO2, DATABASE_URL, REFLOW2_BIN, CORE_BIN } = process.env, PAGE = 18790, GATEWAY = 18791;
+const { FLO2, DATABASE_URL, REFLOW2_BIN, CORE_BIN, LARGE } = process.env, PAGE = 18790, GATEWAY = 18791;
 const home = mkdtempSync(join(tmpdir(), "flo2-gui-e2e-")), roots = { reflow2: join(home, "reflow2"), core: join(home, "core") };
 for (const d of Object.values(roots)) mkdirSync(d);
 let failed = 0;
@@ -25,6 +27,8 @@ function run(command, args, env, ready, cwd) {
     p.on("exit", (code) => stopped(new Error(`${command} stopped with ${code}: ${said.slice(-1500)}`)));
   });
 }
+/* Alike whatever order their fields come in. */
+const plain = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [c]) => (a < c ? -1 : 1))) : x));
 const token = (more) => Buffer.from(JSON.stringify({ sub: "user_e2e", exp: Math.floor(Date.now() / 1000) + 600, ...more })).toString("base64url");
 const RESOURCE = `http://localhost:${PAGE}/mcp`; // where the page is, as on flo2.io
 
@@ -37,7 +41,7 @@ try {
       FLO2_REFLOW2_URL: reflow2, FLO2_DESIGNS_ROOT: roots.reflow2, FLO2_REFLOW2_BIN: REFLOW2_BIN, FLO2_CORE_URL: core, FLO2_CORE_DESIGNS_ROOT: roots.core, FLO2_CORE_BIN: CORE_BIN,
     }, /drawings .*/, join(FLO2, "services/edge-gateway"));
     for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${GATEWAY}/healthz`).catch(() => 0)); i++) await sleep(100);
-    const b = await start(PAGE, `http://127.0.0.1:${GATEWAY}`);
+    const b = await start(PAGE, `http://127.0.0.1:${GATEWAY}`, "user_e2e");
     try {
       const name = `Coffee ☕ on ${on}`;
       await b.open();
@@ -49,7 +53,6 @@ try {
       await b.press("#palette button"); await b.type("grinder"); await b.press("#panel textarea"); await b.type('Grinds "roasted" beans, 18 g.');
       await b.press("#palette button"); await b.type("cup");
       await b.button("Join"); await b.type("holds");
-      await b.run(`window.Clerk={load:async()=>{},session:{getToken:async()=>${JSON.stringify(token({ sid: "s", azp: `http://localhost:${PAGE}` }))}}}`);
       const drawn = await b.run("page.design");
       const t0 = performance.now(); await b.button("Save to flo2");
       for (let i = 0; i < 200 && (await b.text("#save")) === "Saving…"; i++) await sleep(50);
@@ -73,6 +76,45 @@ try {
       check(`${on}: every wire, and the person`, same(joins.map((x) => x.name), ["asks for a cup", "holds"]) && same(people.map((x) => x.name), ["Ann"]), JSON.stringify([joins, people]));
       const back = await chat("read_my_design_back", { design: saved.id });
       check(`${on}: read back whole, it says how it began`, JSON.stringify(await words("ChangeEvent")).includes("drew this design on flo2.io") && JSON.stringify(back).length > 500, JSON.stringify(back).slice(0, 400));
+
+      /* By level, whatever the ids are: what a person sees. */
+      const seen = (l) => { const n = new Map(l.boxes.map((x) => [x.id, x.name])); return { boxes: l.boxes.map((x) => ({ name: x.name, kind: x.kind, text: x.text, x: x.x, y: x.y, inside: x.inside ? seen(x.inside) : 0 })).sort((a, c) => (a.name < c.name ? -1 : 1)), wires: l.wires.map((w) => ({ ...w, id: 0, from: n.get(w.from), to: n.get(w.to) })) }; };
+      const link = await b.run("[...document.querySelectorAll('#panel a')].find((a)=>a.textContent==='Open the design as it is now').getAttribute('href')");
+      await b.open({ design: link.replace("?design=", ""), fresh: false });
+      const opened = async () => { for (let i = 0; i < 100 && !(await b.run("!!window.page?.design.opened").catch(() => false)); i++) await sleep(50); await sleep(150); };
+      await opened();
+      check(`${on}: it opens as it was drawn`, plain(seen(await b.top())) === plain(seen(drawn.top)), JSON.stringify([seen(await b.top()), seen(drawn.top)]));
+      await chat("use_design_tool", { design: saved.id, tool: "add_component", arguments: { id: "cmp:kettle", name: "kettle", description: "Boils the water.", level: "subsystem" } });
+      await chat("use_design_tool", { design: saved.id, tool: "create_edge", arguments: { edge_type: "CONTAINS", from_type: "Component", from_id: (await b.top()).boxes.find((x) => x.kind === "part").id, to_type: "Component", to_id: "cmp:kettle" } });
+      const history = async () => JSON.stringify([await words("ChangeEvent"), await words("Snapshot"), await words("Component")]), was = await b.top(), before = await history();
+      await b.reload(); await opened();
+      const whole = (t) => t.boxes.find((x) => x.kind === "part"), others = (t) => JSON.stringify(whole(t).inside.boxes.filter((x) => x.id !== "cmp:kettle"));
+      check(`${on}: a part a chat added is there, and moved no other`, whole(await b.top()).inside.boxes.some((x) => x.id === "cmp:kettle" && x.text.includes("Boils the water.")) && others(await b.top()) === others(was), JSON.stringify(await b.top()));
+      await b.into(whole(was).id); await b.shot("6-end-to-end-" + on);
+      const at = await b.where("cmp:kettle"); await b.drag(at, [at[0] - 60, at[1] + 120]);
+      const left = await b.top(); await b.reload(); await opened();
+      check(`${on}: a box moved is there when the design is opened again`, (await b.text("#kept")) === "" && plain(await b.top()) === plain(left), plain([await b.top(), left]) + await b.text("#kept"));
+      check(`${on}: and moving it changed nothing in the design`, (await history()) === before);
+      if (LARGE) {
+        /* Put in the store of a design saved from the page, whose id it keeps. */
+        await b.open(); await b.type(`Large on ${on}`); await b.button("Save to flo2");
+        for (let i = 0; i < 100 && !(await b.run("!!page.design.saved")); i++) await sleep(50);
+        const id = await b.run("page.design.saved.id"), all = JSON.parse(readFileSync(LARGE, "utf8"));
+        const nodes = all.nodes.filter((n) => ["Component", "Actor", "Interface", "Capability"].includes(n.node_type)), there = new Set(nodes.map((n) => n.node_id));
+        const doc = { nodes, edges: all.edges.filter((e) => there.has(e.from_id) && there.has(e.to_id)) };
+        const mcp = (method, params, sid) => fetch(`${on === "reflow2" ? reflow2 : core}/g/${id}/`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(sid ? { "mcp-session-id": sid } : {}) }, body: JSON.stringify({ jsonrpc: "2.0", ...(method.startsWith("notifications") ? {} : { id: 1 }), method, params }) });
+        const sid = (await mcp("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "a-check", version: "0" } })).headers.get("mcp-session-id");
+        await mcp("notifications/initialized", {}, sid);
+        const said = await (await mcp("tools/call", { name: "import_graph", arguments: { document: doc } }, sid)).text();
+        const t1 = performance.now(); await b.open({ design: id, fresh: false }); await opened();
+        const count = await b.run("(function n(l){return l.boxes.reduce((s,x)=>s+1+(x.inside?n(x.inside):0),0)})(page.design.top)");
+        const want = doc.nodes.filter((n) => n.node_type === "Component" || n.node_type === "Actor").length;
+        console.log(`      a design of ${nodes.length} such records and ${count} boxes opened on ${on} in ${Math.round(performance.now() - t1)} ms, the page itself included`);
+        check(`${on}: a large design nobody drew opens`, count >= want && count <= want + 1, `${count} of ${want}; ${said.slice(0, 400)}`);
+        await b.shot("7-large-" + on);
+        const holds = (await b.top()).boxes.filter((x) => x.inside?.boxes.length).sort((x, y) => y.inside.boxes.length - x.inside.boxes.length)[0];
+        if (holds) { await b.into(holds.id); await b.shot("7-large-inside-" + on); }
+      }
       check(`${on}: no errors on the page`, !b.troubles.length, b.troubles.join(" | "));
     } finally { await b.stop(); gateway.removeAllListeners("exit"); gateway.kill(); await sleep(800); }
   }

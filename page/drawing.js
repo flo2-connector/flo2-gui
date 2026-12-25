@@ -7,6 +7,7 @@
 
    It changes nothing in a level but where the boxes sit. Everything else is the page's to do: it changes the level, then calls
    show() when boxes or wires came or went, or redress() when only words did. viewOnly is for a phone: fingers, and no changing.
+   A box may come without x and y, when nobody has placed it: place() gives it one.
 
    A level is { boxes: [{ id, kind, name, text, x, y, inside? }], wires: [{ id, from, to, name, flow }] }.
    What is picked is { boxes: [id, ...] }, { wire: id } or null. */
@@ -68,7 +69,7 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly: byFin
   Object.assign(LiteGraph, { NODE_TITLE_COLOR: "#ecebe6", NODE_DEFAULT_BGCOLOR: "#2e3331", NODE_TEXT_COLOR: "#c9cbc5", NODE_TITLE_HEIGHT: TITLE, NODE_SLOT_HEIGHT: SLOT });
   const graph = new LGraph();
   const view = new LGraphCanvas(canvas, graph, { skip_events: true, skip_render: true });
-  let level = { boxes: [], wires: [] }, picked = null, busy = 0, viewOnly = byFinger;
+  let level = { boxes: [], wires: [] }, picked = null, busy = 0, mayChange = !byFinger;
   const nodes = new Map();
 
   function ours(work) { busy++; try { return work(); } finally { busy--; } }
@@ -159,7 +160,7 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly: byFin
         const point = (add, wire) => node[add]("", "wire", { wire, color_on: view.default_link_color, color_off: "#6d736f" });
         for (const w of wiresInto(box)) point("addInput", w);
         for (const w of wiresOutOf(box)) point("addOutput", w);
-        if (!viewOnly) { point("addInput", null); point("addOutput", null); } // the empty point a new wire is drawn from
+        if (mayChange) { point("addInput", null); point("addOutput", null); } // the empty point a new wire is drawn from
         dress(node);
         graph.add(node, true);
         nodes.set(box.id, node);
@@ -220,14 +221,33 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly: byFin
 
   /* The library moves boxes itself; where they came to rest is read back once it is done. */
   graph.onAfterChange = () => {
-    if (busy) return;
+    if (!busy && readPlaces()) onMoved();
+  };
+  function readPlaces() {
     let moved = false;
     for (const { box, pos } of nodes.values()) {
       const x = Math.round(pos[0]), y = Math.round(pos[1]);
       if (x !== box.x || y !== box.y) { box.x = x; box.y = y; moved = true; }
     }
-    if (moved) onMoved();
-  };
+    return moved;
+  }
+
+  /* Boxes along the wires from left to right, as the library does it; and those joined to nothing in rows below, where it would stack
+     them all in one column. */
+  function tidy() {
+    ours(() => graph.arrange(70));
+    const joined = new Set(level.wires.flatMap((w) => [w.from, w.to])), all = [...nodes.values()];
+    const loose = all.filter((n) => !joined.has(n.box.id)), rest = all.filter((n) => joined.has(n.box.id));
+    const down = new Map(); // how far each column is filled, now that the others are out of it
+    for (const n of rest.sort((a, b) => a.pos[1] - b.pos[1])) { const [x] = n.pos, y = down.get(x) ?? 0; n.pos = [x, y]; down.set(x, y + n.size[1] + TITLE + 40); }
+    const across = Math.max(3, Math.ceil(Math.sqrt(loose.length * 1.5))), left = rest.length ? Math.min(...rest.map((n) => n.pos[0])) : 0;
+    let y = rest.length ? Math.max(...down.values()) + 20 : 0;
+    for (let i = 0; i < loose.length; i += across) {
+      const row = loose.slice(i, i + across);
+      row.forEach((n, j) => { n.pos = [left + j * (WIDTH + 50), y]; });
+      y += Math.max(...row.map((n) => n.size[1])) + TITLE + 40;
+    }
+  }
 
   /* Wires are the page's to make, so the library is let make or break one only for us. */
   Box.prototype.onConnectInput = () => busy > 0;
@@ -262,7 +282,7 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly: byFin
     if (picked && picked.wire) personPicked(null);
     return false;
   };
-  canvas.addEventListener("dblclick", (e) => { if (!viewOnly && !pressedOn) onBlank(...toLevel(e)); });
+  canvas.addEventListener("dblclick", (e) => { if (mayChange && !pressedOn) onBlank(...toLevel(e)); });
 
   /* A wire let go of over a box joins the two, wherever on the box that is. */
   const up = view.processMouseUp;
@@ -290,7 +310,7 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly: byFin
     view.processMouseWheel = () => {};
     view.options.skip_events = false;
     view.bindEvents();
-    canvas.addEventListener("keydown", (e) => { if ((e.key === "Delete" || e.key === "Backspace") && picked && !viewOnly) { e.preventDefault(); e.stopImmediatePropagation(); onDelete(); } }, true);
+    canvas.addEventListener("keydown", (e) => { if ((e.key === "Delete" || e.key === "Backspace") && picked && mayChange) { e.preventDefault(); e.stopImmediatePropagation(); onDelete(); } }, true);
   }
 
   /* Looking only: one finger or the mouse moves, two fingers zoom, a tap picks, a second tap opens. The library has no such zoom. */
@@ -346,8 +366,30 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly: byFin
     /* Show another level, or the same one as it was at another time. */
     open(next, { keepView = false } = {}) { level = next; picked = null; show(); if (!keepView) fit(); },
     show, fit,
-    /* To be looked at and not changed, or changed again. Picking, looking inside and zooming go on. Shown at the next open(). */
-    lock(on) { viewOnly = byFinger || on; view.allow_dragnodes = !viewOnly; },
+    /* What a person may do to it: change what is drawn, and move the boxes. Picking, looking inside and zooming always go on. Shown at
+       the next open(). */
+    allow({ change, move }) { mayChange = change && !byFinger; view.allow_dragnodes = move && !byFinger; },
+    /* Give every box that has none a place, on this level and all inside it. One that has a place stays there. */
+    place(top) {
+      const was = level;
+      (function each(l) {
+        const fresh = l.boxes.filter((b) => b.x === undefined || b.y === undefined), had = l.boxes.filter((b) => !fresh.includes(b));
+        if (fresh.length) {
+          /* Laid out among themselves, along their own wires, and set down to the right of the others, from their top. */
+          for (const b of fresh) b.x = b.y = 0;
+          level = { boxes: fresh, wires: l.wires.filter((w) => [w.from, w.to].every((id) => fresh.some((b) => b.id === id))) };
+          show(); tidy();
+          if (had.length) {
+            const all = [...nodes.values()], least = (i) => Math.min(...all.map((n) => n.pos[i]));
+            const dx = Math.max(...had.map((b) => b.x)) + WIDTH + 70 - least(0), dy = Math.min(...had.map((b) => b.y)) - least(1);
+            for (const n of all) n.pos = [n.pos[0] + dx, n.pos[1] + dy];
+          }
+          readPlaces();
+        }
+        for (const b of l.boxes) if (b.inside) each(b.inside);
+      })(top);
+      level = was;
+    },
     /* Only words changed, on these boxes: cheap enough for every letter typed. */
     redress(ids) { for (const id of ids) dress(nodes.get(id)); view.setDirty(true, true); },
     pick(next) { picked = next; mark(); },
@@ -356,11 +398,7 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly: byFin
     get zoom() { return view.ds.scale; },
     get offset() { return [...view.ds.offset]; },
     get namesDrawn() { return [...nodes.values()].every((n) => n.namesDrawn); },
-    arrange() {
-      ours(() => graph.arrange(70));
-      graph.onAfterChange();
-      fit();
-    },
+    arrange() { tidy(); graph.onAfterChange(); fit(); },
     /* A clear place for a new box, as near as can be to the middle of what is seen. */
     freePlace() {
       const [x0, y0] = view.ds.convertCanvasToOffset([canvas.clientWidth / 2, canvas.clientHeight / 2]).map((v, i) => v - [WIDTH / 2, 40][i]);
