@@ -1,7 +1,7 @@
 # Where a drawing is opened from and saved to
 
-The page opens and saves a drawing through one small object, handed to it. `page/keep-in-browser.js` is the first. A story's
-structure would be another. Making a new design in flo2 is not one of these: it happens once, on the Save button (below).
+The page opens and saves a drawing through one small object, handed to it. `page/keep-in-browser.js` is one: the drawing in this
+browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. A story's structure would be a third. Making a new design in flo2 is not one of these: it happens once, on the Save button (below).
 
     open()                      -> { drawing, said? }, or null when there is none; `said` is a sentence for the person, if there
                                    is something to say; throws with a sentence for the person
@@ -10,15 +10,20 @@ structure would be another. Making a new design in flo2 is not one of these: it 
 
 A drawing is plain data:
 
-    { id, top: level, saved?: { name, id } }
-    level = { boxes: [{ id, kind, name, text, x, y, inside?: level }], wires: [{ id, from, to, name, text, flow, offers }] }
+    { id, top: level, saved?: { name, id }, opened?: { name, id, mayMove, notDrawn } }
+    level = { boxes: [{ id, kind, name, text, x?, y?, inside?: level }], wires: [{ id, from, to, name, text, flow, offers, ends? }] }
 
 - `from` and `to` are box ids of the same level. `flow` is `forward`, `back` or `both`, as the wire is drawn. `offers` is
   `from` or `to`: which end offers the interface.
 - The order of `boxes` is kept and means something only to a page that says so. Chapters in an arc need it; a design does not.
 - `kind`, and what may be joined to what, belong to the page's own words (`page/designs.js`). `drawing.js` passes them through.
 
-- In a design, the top holds one part, the whole system, with people and outside systems around it. The system's name is the
+- A box comes without `x` and `y` when nobody has placed it. The page gives it a place beside the others, without moving them; `before`
+  in the next `save` still has none for it, so that place is kept with the first box a person moves.
+- `opened` is there when the drawing is a design in flo2. `notDrawn` holds sentences, one for each thing the design has that boxes and
+  wires cannot show. `flow` may then be `unsaid`, and `ends` says what a wire joins further inside its two boxes.
+
+- In a new drawing, the top holds one part, the whole system, with people and outside systems around it. The system's name is the
   design's. `saved` is the design in flo2 it became; from then on it is shown and not changed.
 
 A drawing made with the first version of the page had a name of its own and any number of parts at the top. `fromFirstFormat` in `designs.js` turns
@@ -26,7 +31,7 @@ it into the form above when it is opened; the old one is kept in the browser und
 
 ## Saving it to flo2
 
-`page/save-to-flo2.js` sends `{ id, top }` to `POST /api/drawings` with the person's flo2.io sign-in. flo2's gateway checks it and
+`page/flo2.js` sends `{ id, top }` to `POST /api/drawings` with the person's flo2.io sign-in. flo2's gateway checks it and
 makes the design: what each box and wire becomes is in its `drawing-table.ts`, and nowhere in this repository.
 
     201 { design: { name, id } }             made
@@ -35,6 +40,19 @@ makes the design: what each box and wire becomes is in its `drawing-table.ts`, a
     400, 409, 413, 502 { error }             not made; `error` is a sentence for the person
 
 A drawing's `id` is what stops a second design: asking again with it is always safe.
+
+## Opening a design in flo2
+
+The page's address with `?design=<id>` opens that design instead of the drawing in this browser. Only the places of its boxes can be
+changed here; its words, boxes and wires are changed in a chat. On a phone nothing can.
+
+    GET /api/drawings/<id>                                        200 { design: { name, id }, may_move, top, not_drawn }
+    POST /api/drawings/<id>/places { places: { <id>: { x, y } } } 200 { kept }     only the boxes that moved, or had no place
+    GET /api/designs                                              200 { designs: [{ name, graphId, role, ... }] }
+    400, 403, 404, 502, 503 { error }                             `error` is a sentence for the person
+
+What a part, a person or a wire is in the design is again flo2's `drawing-table.ts`. The places are kept by flo2 beside the design, so
+moving a box is no change to the design.
 
 ## Checked against StoryFlow's editor
 

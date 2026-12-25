@@ -6,15 +6,15 @@
 const newId = (kind) => kind + "-" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => n.toString(16).padStart(2, "0")).join("");
 
 export const KINDS = {
-  part: { label: "Part", shape: "square", color: "#2f5d52", holds: true, asks: "What should it do?" },
-  person: { label: "Person", shape: "round", color: "#6a4b7c", asks: "Who is this, and what do they need?" },
-  outside: { label: "Outside system", shape: "cut", color: "#5a5548", asks: "What is it, and what does it do here?" },
+  part: { label: "Part", shape: "square", color: "#2f5d52", holds: true, asks: "What should it do?", says: "What it does" },
+  person: { label: "Person", shape: "round", color: "#6a4b7c", asks: "Who is this, and what do they need?", says: "Who this is" },
+  outside: { label: "Outside system", shape: "cut", color: "#5a5548", asks: "What is it, and what does it do here?", says: "What it is" },
 };
 
 /* The most a design takes (flo2's gateway, drawing-table.ts). */
 export const MOST = { name: 80, text: 10000 };
 
-/* At the top stands one part, the whole system, with the people and outside systems it deals with around it. Its parts go inside. */
+/* In a new drawing, at the top stands one part, the whole system, with the people and outside systems it deals with around it. Its parts go inside. */
 export const kindsAt = (depth) => (depth ? ["part"] : ["person", "outside"]);
 export const systemOf = (drawing) => drawing.top.boxes.find((b) => b.kind === "part");
 
@@ -23,6 +23,8 @@ export const FLOWS = {
   back: (a, b) => `From ${b} to ${a}`,
   both: () => "Both ways",
 };
+/* A wire of a design may not say, where nobody drew it: flow is then "unsaid". */
+export const UNSAID = "The design does not say";
 
 export const newBox = (kind, x, y) => ({
   id: newId("box"), kind, name: "", text: "", x: Math.round(x), y: Math.round(y),

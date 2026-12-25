@@ -1,4 +1,4 @@
-:root { --bg:#1a1c1b; --side:#232625; --line:#383d3a; --ink:#ecebe6; --muted:#a9aca6; --accent:#5cc3a6; }
+:root { color-scheme:dark; /* else Safari draws its own lists light, under the light words of this page */ --bg:#1a1c1b; --side:#232625; --line:#383d3a; --ink:#ecebe6; --muted:#a9aca6; --accent:#5cc3a6; }
 * { box-sizing:border-box; }
 html, body { height:100%; margin:0; }
 body { display:flex; flex-direction:column; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
@@ -16,13 +16,15 @@ textarea { min-height:110px; resize:vertical; }
 h2 { font-size:15px; margin:0 0 12px; }
 h3 { font-size:14px; margin:18px 0 6px; }
 
-header { display:flex; align-items:center; gap:14px; padding:8px 14px; background:var(--side); border-bottom:1px solid var(--line); }
-#trail { display:flex; align-items:center; gap:6px; min-width:0; flex:1; overflow:hidden; white-space:nowrap; }
-#trail button { background:none; border:0; padding:6px 4px; color:var(--accent); }
+/* In a narrow window the row breaks, so the path always has room: it is the way back up. */
+header { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; padding:8px 14px; background:var(--side); border-bottom:1px solid var(--line); }
+#home { font-weight:700; text-decoration:none; }
+#trail { display:flex; align-items:center; gap:6px; min-width:0; flex:1 1 220px; overflow:hidden; white-space:nowrap; }
+#trail button { min-width:28px; overflow:hidden; text-overflow:ellipsis; background:none; border:0; padding:6px 4px; color:var(--accent); }
 #trail [aria-current] { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
 #kept { margin:0; color:var(--muted); font-size:13px; }
 #kept.bad { color:#f0a37a; }
-.tools { display:flex; gap:8px; flex-shrink:0; }
+.tools { display:flex; flex-wrap:wrap; gap:8px; margin-left:auto; }
 
 main { flex:1; display:flex; min-height:0; }
 aside { background:var(--side); padding:14px; overflow:auto; }
@@ -50,3 +52,9 @@ label input, label textarea, label select { font-size:15px; color:var(--ink); }
   #palette { display:none; }
   #panel { width:auto; max-height:38%; border-left:0; border-top:1px solid var(--line); }
 }
+.list a { display:block; margin-bottom:6px; padding:6px 12px; background:#2f3432; border:1px solid var(--line); border-radius:6px; color:inherit; text-decoration:none; }
+.list a:hover, .list a[aria-current] { border-color:var(--accent); }
+details { margin-top:18px; }
+summary { cursor:pointer; color:var(--muted); }
+details ul { padding-left:18px; }
+details li { margin-bottom:6px; }

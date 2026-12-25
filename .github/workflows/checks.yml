@@ -1,0 +1,30 @@
+# rule:every-check-before-a-deployment-runs-in-playwright: the page's own checks, with Playwright, in each browser, on every commit
+# pushed. flo2's site deploy asks GitHub whether "playwright" below passed on exactly the commit that is to go live, and stops if not.
+name: Checks
+on:
+  push:
+permissions:
+  contents: read
+jobs:
+  in:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --init --ipc=host
+    env:
+      HOME: /root # Firefox does not start when its home belongs to someone else
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 # as check/Dockerfile
+      - run: check/all.sh ${{ matrix.browser }}
+  playwright:
+    needs: in
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: '[ "${{ needs.in.result }}" = success ]'

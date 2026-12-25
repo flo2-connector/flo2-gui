@@ -19,16 +19,21 @@ story's parts on the same page later, so nothing about designs goes in the drawi
 
 - `page/`: the page. Plain files, no build step. `drawing.js` is the only file that touches the library that draws, and knows
   nothing of designs. `designs.js` holds the names and rules of designs. `keep-in-browser.js` is the first place a drawing is
-  opened from and saved to; `docs/load-and-save.md` says what any such place must do. `save-to-flo2.js`
-  makes a drawing a design; it is the only file that talks to flo2.
+  opened from and saved to; `docs/load-and-save.md` says what any such place must do. `flo2.js`
+  makes a drawing a design and opens a design again; it is the only file that talks to flo2.
 - **The drawing tells the page only what a person did, never what the program did itself.** Breaking this once made every field
   lose its focus after one letter.
-- `check/`: the checks, in Chrome and in Firefox. Fields are typed in one key press per letter, never as a whole sentence.
+- **Write something's words again only when they are others.** Leaving a field runs the page's own code while the next thing is being
+  pressed, and Safari's engine drops the press if the words under it were written again, even the same ones.
+- `check/`: the checks, all with Playwright, in Chromium, Firefox and WebKit (Safari's). Fields are typed in one key press per letter,
+  never as a whole sentence. **Every check before a deployment is run with Playwright, on exactly the commit that is to go live**, and
+  flo2's site deploy refuses a commit they did not all pass on: GitHub runs the page's own on every push, and `check/round-trip.md`
+  says how the others are run and told. Playwright is for the checks only; the page itself uses no package.
 - `trials/`: throwaway trials that answered a design question. Do not build on them.
 
     python3 serve.py            # the page at http://localhost:8770/, under flo2.io's own page policy
-    bash check/all.sh           # Chrome; needs node 22 and google-chrome
-    python3 check/firefox.py    # Firefox; needs geckodriver
-    node check/end-to-end.mjs   # with flo2's real gateway and both engines; its first lines say what it needs
+    check/all.sh [chromium] [firefox] [webkit]     # node 22, python 3 and Playwright's browsers; its first lines give the ready-made image
 
-Nothing here is on flo2.io yet.
+flo2.io serves a copy of `page/`, at `/account/draw/`. flo2's repository holds that copy and names the commit here that it is of: a change
+merged here reaches flo2.io only through `ops/flo2-draw-page` there, and flo2's next site deploy. `/account/`, `/connect/` and `/api/` in the
+page are flo2.io's own addresses and lead nowhere on this computer.
