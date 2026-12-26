@@ -31,10 +31,10 @@ const parts = {
     await b.drag(await b.where(gardener, "out"), await b.where(weather));
     check("a person and an outside system are not joined, and the page says why", (await b.top()).wires.length === 1 && /can't be joined to each other/.test(await b.text("#message")), await b.text("#message"));
     const c = await b.middle("#canvas");
-    await b.drag(await b.where(gardener, "out"), [c[0] + 330, c[1] + 330]);
+    await b.drag(await b.where(gardener, "out"), [c[0] + 330, c[1] + 280]);
     check("a wire let go of over nothing is no wire", (await b.top()).wires.length === 1);
     await b.shot("1-overview");
-    await sleep(400); await b.click([c[0] + 330, c[1] + 330], { count: 2 });
+    await sleep(400); await b.click([c[0] + 330, c[1] + 280], { count: 2 });
     check("a double-click beside the system adds nothing, and says where parts go", (await b.top()).boxes.length === 3 && /Parts go inside/.test(await b.text("#message")), await b.text("#message"));
     await b.click(await b.where(sys)); await b.key("Delete");
     check("the whole system can't be deleted, and the page says why", (await b.top()).boxes.length === 3 && /whole system, so it stays/.test(await b.text("#message")) && !(await b.run("[...document.querySelectorAll('#panel button')].some(x=>x.textContent==='Delete')")));
@@ -80,16 +80,16 @@ const parts = {
     const flo2 = async (answers, { signedIn = true } = {}) => b.run(`(()=>{
       window.asked=[]; const answers=${JSON.stringify(answers)};
       window.Clerk={load:async()=>{},session:${signedIn}?{getToken:async()=>'tok'}:null,redirectToSignIn(o){window.sentTo=o}};
-      window.fetch=async(url,o)=>{asked.push({url,auth:o.headers.authorization,body:JSON.parse(o.body)});const a=answers.shift();await new Promise(r=>setTimeout(r,a.after||20));if(!a.status)throw new TypeError('gone');return{status:a.status,ok:a.status<300,json:async()=>a.body}}})()`);
+      window.fetch=async(url,o)=>{asked.push({url,auth:o.headers.authorization,body:JSON.parse(o.body)});const a=answers.shift();await new Promise(r=>a.held?window.answer=r:setTimeout(r,20));if(!a.status)throw new TypeError('gone');return{status:a.status,ok:a.status<300,json:async()=>a.body}}})()`);
     const made = { status: 201, body: { design: { name: "Watering", id: "abc" } } };
     await b.open({ drawing: pumps() });
     await b.button("Save to flo2"); await sleep(100);
     check("away from flo2.io, Save says where it works", /works on flo2.io/.test(await b.text("#message")) && !(await b.run("page.design.saved")), await b.text("#message"));
 
-    await flo2([{ ...made, after: 500 }]);
-    await b.button("Save to flo2"); await sleep(100);
+    await flo2([{ ...made, held: true }]); // it answers once this has looked
+    await b.button("Save to flo2");
     check("while it is being saved nothing can be changed", await b.run("document.getElementById('save').textContent==='Saving…' && ['save','undo','redo','clear','arrange'].every(i=>document.getElementById(i).disabled) && [...document.querySelectorAll('#palette button')].every(x=>x.disabled)"));
-    await sleep(700);
+    await b.run("answer()"); await b.until("!!page.design.saved");
     const [ask] = await b.run("asked"), sent = pumps();
     check("the drawing is sent whole, with the person's sign-in, to flo2 alone", ask.url === "/api/drawings" && ask.auth === "Bearer tok" && JSON.stringify(ask.body) === JSON.stringify({ id: sent.id, top: sent.top }));
     check("the page says it is saved, as what, and what to say in a chat", (await b.text("#panel h2")) === 'Saved as "Watering"' && /Open my flo2 design "Watering"/.test(await b.text("#panel .said")) && (await b.text("#kept")) === "Saved to flo2", await b.text("#panel h2"));
@@ -162,6 +162,65 @@ const parts = {
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
   },
 
+  /* What the whole design is for: one box at the top, kept letter for letter, and nothing when it is left empty. */
+  async about(b, check) {
+    const FOR = 'So that five flats have "good" coffee.\n\n  - no <b>waiting</b>\n  - quiet \n', box = "#about textarea", shown = () => b.run("!document.getElementById('about').hidden"), kept = () => b.run("JSON.parse(localStorage.getItem('flo2-drawing')).drawing.about");
+    const label = () => b.text("#about span"), room = () => b.run("(()=>{const a=document.getElementById('about').getBoundingClientRect(),c=document.getElementById('canvas').getBoundingClientRect();return {under:c.top>=a.bottom-1&&c.bottom<=innerHeight+1,high:Math.round(c.height),wide:a.right<=innerWidth+1}})()");
+    await b.open();
+    check("a new drawing asks what the design is for, and does not insist", (await label()) === "What is this design for? (optional)" && (await b.value(box)) === "" && (await b.run("document.activeElement===document.querySelector('#panel input') && !('about' in page.design)")));
+    await b.type("Coffee"); await b.press(box); await b.type(FOR);
+    check("several lines typed in it are held and kept letter for letter", (await b.value(box)) === FOR && (await b.run("page.design.about")) === FOR && (await kept()) === FOR, JSON.stringify([await b.value(box), await kept()]));
+    await b.shot("8-about");
+    await b.close(); await b.open({ fresh: false });
+    check("closed and opened again, they are there", (await b.value(box)) === FOR && (await b.run("page.design.about")) === FOR, await b.value(box));
+    await b.into((await b.top()).boxes[0].id);
+    check("and looking inside a part, where the drawing keeps its room", (await shown()) && (await b.value(box)) === FOR && (await room()).under && (await room()).high > 500, JSON.stringify(await room()));
+    await b.press(box); await b.key("End", 2); await b.type(" More."); await b.press("#undo");
+    check("a run of typing in it is undone in one step", (await b.value(box)) === FOR && (await kept()) === FOR, await b.value(box));
+    await b.press("#redo"); check("and done again", (await b.value(box)) === FOR + " More.", await b.value(box));
+    const one = await b.open({ drawing: { ...pumps(), about: FOR } });
+    await b.open({ fresh: false }); await b.press(box); await b.key("End", 2); await b.type("!"); await b.use(one);
+    check("a second tab's words show in the first", await b.until(`document.querySelector('${box}').value===${JSON.stringify(FOR + "!")}`), await b.value(box));
+    await b.button("Start over");
+    check("Start over empties it, and Undo brings it back", (await b.value(box)) === "" && (await kept()) === undefined && (await b.press("#undo"), (await b.value(box)) === FOR + "!"), await b.value(box));
+    await b.open(); await b.press(box); await b.type("a"); const only = await b.run("document.getElementById('clear').disabled"); await b.key("Backspace");
+    check("words there alone are a drawing begun, and taken out again they leave none", only === false && await b.run("document.getElementById('clear').disabled && !JSON.stringify(page.design).includes('about')"));
+    await b.run(`(()=>{const e=document.querySelector('${box}');e.focus();e.value='x'.repeat(9999);e.dispatchEvent(new Event('input'))})()`); await b.key("End", 2); await b.type("yz");
+    check("it takes as much as flo2 does, and no more", (await b.run("page.design.about.length")) === 10000 && (await b.run("page.design.about.at(-1)")) === "y", await b.run("page.design.about.length"));
+
+    const flo2 = (answers, open) => `window.asked=[];window.Clerk={load:async()=>{},session:{getToken:async()=>'tok'}};window.fetch=async(url,o)=>{asked.push({url,body:o.body&&JSON.parse(o.body)});${open ? "" : "await new Promise(r=>window.answer=r);"}return{status:${open ? 200 : 201},ok:true,json:async()=>(${JSON.stringify(answers)})}};0`;
+    const made = { design: { name: "Watering", id: "abc" } };
+    await b.open({ drawing: { ...pumps(), about: FOR } }); await b.run(flo2(made)); await b.press("#save");
+    const still = (await b.text("#save")) === "Saving…" && await b.run(`document.querySelector('${box}').readOnly`); await b.run("answer()"); await b.until("!!page.design.saved");
+    check("Save sends the words as they were typed", (await b.run("asked[0].body.about")) === FOR && (await b.run("Object.keys(asked[0].body).join()")) === "id,about,top", JSON.stringify(await b.run("asked")));
+    check("while it is saved and after, they are read and not changed", still && (await b.value(box)) === FOR && (await label()) === "What this design is for" && await b.run(`document.querySelector('${box}').readOnly`));
+    await b.press(box); await b.type("x"); await b.press("#undo");
+    check("whatever is pressed there", (await b.value(box)) === FOR && (await b.run("page.design.about")) === FOR);
+    await b.button("Start another");
+    check("another drawing starts with an empty one to write in", (await b.value(box)) === "" && (await shown()) && !(await b.run(`document.querySelector('${box}').readOnly`)));
+    await b.open({ drawing: pumps() }); await b.run(flo2(made)); await b.press("#save");
+    const steady = (await b.text("#save")) === "Saving…" && await shown(); await b.run("answer()"); await b.until("!!page.design.saved");
+    check("left empty, nothing is sent of it, and a saved design has no empty box", steady && (await b.run("Object.keys(asked[0].body).join()")) === "id,top" && !(await shown()), JSON.stringify(await b.run("asked")));
+
+    const design = { ...made, may_move: true, top: pumps().top, not_drawn: [] };
+    await b.open({ design: "abc", before: flo2({ ...design, about: FOR }, true) });
+    check("a design that says what it is for shows it, to read", (await shown()) && (await b.value(box)) === FOR && (await label()) === "What this design is for" && await b.run(`document.querySelector('${box}').readOnly`), await b.value(box));
+    const s = await b.where("ann"); await b.drag(s, [s[0] + 40, s[1] + 20]);
+    check("and moving a box there sends its place and no words", (await b.run("Object.keys(asked.at(-1).body).join()")) === "places");
+    await b.open({ design: "abc", before: flo2(design, true) });
+    check("one that does not say has no box for it", !(await shown()));
+
+    const cramped = [];
+    for (const [width, phone] of [[360], [620], [800], [1000], ...(b.phones ? [[390, true]] : [])]) {
+      await b.open({ width, height: 780, ...(phone ? { phone, scale: 3 } : {}), drawing: { ...pumps(), about: FOR.repeat(40) }, into: "sys" });
+      const r = await room(); if (!r.under || !r.wide || r.high < 240 || !(await b.run(`(()=>{const [x,y]=page.drawing.where('tank');return document.elementFromPoint(x,y)===document.getElementById('canvas')})()`))) cramped.push(width + ": " + JSON.stringify(r));
+      if (phone) { await b.shot("8-about-phone"); if (!(await b.run(`document.querySelector('${box}').readOnly`))) cramped.push("it can be written on a phone"); }
+    }
+    check("however much it says, the drawing is on the screen, in a narrow window and on a phone too", !cramped.length, cramped.join(" | "));
+    if (b.phones) { await b.open({ width: 390, height: 780, scale: 3, phone: true, drawing: pumps() }); check("a phone shows no empty box", !(await shown())); }
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+
   /* Every field takes a whole word from one click, one key press per letter, and has it kept. */
   async fields(b, check) {
     const pick = (what) => `page.drawing.pick(null);[...document.querySelectorAll('#panel .list button')].find((x)=>x.textContent${what}).click()`;
@@ -196,14 +255,14 @@ const parts = {
 
     /* Leaving a field sets off work on the page while the button is still down. Safari then lost the press. */
     const lost = [];
-    for (const id of ["undo", "arrange", "fit", "clear", "save", "open"]) {
-      await b.open({ drawing: pumps(), into: "sys" }); await b.click(await b.where("tank")); await b.press("#panel input"); await b.type("x");
+    for (const [id, field] of ["undo", "arrange", "fit", "clear", "save", "open"].flatMap((id) => [[id, "#panel input"], [id, "#about textarea"]])) {
+      await b.open({ drawing: pumps(), into: "sys" }); await b.click(await b.where("tank")); await b.press(field); await b.type("x");
       await b.run(`window.pressed=0;document.addEventListener('click',(e)=>{if(e.target.id===${JSON.stringify(id)}){pressed++;e.stopPropagation()}},true);0`);
-      await b.press("#" + id); if ((await b.run("pressed")) !== 1) lost.push(id);
+      await b.press("#" + id); if ((await b.run("pressed")) !== 1) lost.push(id + " after " + field);
     }
     check("a button pressed straight after typing takes the first press", !lost.length, "lost: " + lost.join());
     await b.open({ drawing: pumps(), into: "sys" }); await b.click(await b.where("tank"));
-    const light = [await b.lightness("#panel input"), await b.lightness("#panel textarea"), await b.lightness("#panel select"), await b.lightness("#panel button")];
+    const light = [await b.lightness("#panel input"), await b.lightness("#panel textarea"), await b.lightness("#panel select"), await b.lightness("#panel button"), await b.lightness("#about textarea")];
     check("every field, list and button is dark, as the page is", light.every((x) => x < 90), light.join());
 
     /* Every step of the path can be pressed, whatever the width of the window. */

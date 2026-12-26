@@ -1,6 +1,6 @@
 /* The page: the drawing on the left, its details on the right, undo, and keeping it. Names and rules come from designs.js. */
 import { createDrawing } from "./drawing.js";
-import { KINDS, FLOWS, UNSAID, MOST, kindsAt, systemOf, newDrawing, asAnother, isUntouched, newBox, newWire, nameOf as named, wireName, whyNotJoin, mayOffer } from "./designs.js";
+import { KINDS, ABOUT, FLOWS, UNSAID, MOST, kindsAt, systemOf, newDrawing, asAnother, isUntouched, newBox, newWire, nameOf as named, wireName, whyNotJoin, mayOffer } from "./designs.js";
 import { inBrowser } from "./keep-in-browser.js";
 import { saveToFlo2, pressedBeforeSignIn, designInFlo2, myDesigns, signIn } from "./flo2.js";
 
@@ -134,7 +134,7 @@ function go(how) {
   drawing.allow({ change: !locked(), move: mayMove() });
   drawing.open(level(), how);
   $("message").textContent = "";
-  trail(); palette(); buttons(); panel(null);
+  trail(); about(); palette(); buttons(); panel(null);
 }
 
 function trail() {
@@ -143,6 +143,17 @@ function trail() {
   const top = design.opened?.name ?? "Overview";
   const here = (textContent) => el("span", { ariaCurrent: "page", textContent });
   $("trail").replaceChildren(...(inside.length ? [up(0, top), ...inside.flatMap((b, i) => ["›", i === inside.length - 1 ? here(nameOf(b)) : up(i + 1, nameOf(b))])] : [here(top)]));
+}
+/* What the whole design is for, at every level. Where it can't be written and says nothing, there is no box. */
+const purpose = $("about").querySelector("textarea");
+purpose.oninput = () => { design.about = purpose.value || undefined; keep(); buttons(); };
+purpose.onchange = step;
+function about() {
+  const now = design.about ?? "", isDesign = !!wanted || !!design.saved;
+  $("about").hidden = !now && (viewOnly || isDesign);
+  $("about").querySelector("span").textContent = isDesign || viewOnly ? ABOUT.says : ABOUT.asks;
+  purpose.readOnly = locked(); purpose.maxLength = Math.max(MOST.text, now.length);
+  if (purpose.value !== now) purpose.value = now;
 }
 function palette() {
   $("palette").replaceChildren(el("h2", { textContent: "Add" }), ...kindsAt(path.length).map((id) => {

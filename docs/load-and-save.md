@@ -10,9 +10,10 @@ browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. A story'
 
 A drawing is plain data:
 
-    { id, top: level, saved?: { name, id }, opened?: { name, id, mayMove, notDrawn } }
+    { id, about?, top: level, saved?: { name, id }, opened?: { name, id, mayMove, notDrawn } }
     level = { boxes: [{ id, kind, name, text, x?, y?, inside?: level }], wires: [{ id, from, to, name, text, flow, offers, ends? }] }
 
+- `about` is what the person said the whole design is for, letter for letter. It is not there when they said nothing.
 - `from` and `to` are box ids of the same level. `flow` is `forward`, `back` or `both`, as the wire is drawn. `offers` is
   `from` or `to`: which end offers the interface.
 - The order of `boxes` is kept and means something only to a page that says so. Chapters in an arc need it; a design does not.
@@ -31,7 +32,7 @@ it into the form above when it is opened; the old one is kept in the browser und
 
 ## Saving it to flo2
 
-`page/flo2.js` sends `{ id, top }` to `POST /api/drawings` with the person's flo2.io sign-in. flo2's gateway checks it and
+`page/flo2.js` sends `{ id, about?, top }` to `POST /api/drawings` with the person's flo2.io sign-in. flo2's gateway checks it and
 makes the design: what each box and wire becomes is in its `drawing-table.ts`, and nowhere in this repository.
 
     201 { design: { name, id } }             made
@@ -46,12 +47,13 @@ A drawing's `id` is what stops a second design: asking again with it is always s
 The page's address with `?design=<id>` opens that design instead of the drawing in this browser. Only the places of its boxes can be
 changed here; its words, boxes and wires are changed in a chat. On a phone nothing can.
 
-    GET /api/drawings/<id>                                        200 { design: { name, id }, may_move, top, not_drawn }
+    GET /api/drawings/<id>                                        200 { design: { name, id }, may_move, about?, top, not_drawn }
     POST /api/drawings/<id>/places { places: { <id>: { x, y } } } 200 { kept }     only the boxes that moved, or had no place
     GET /api/designs                                              200 { designs: [{ name, graphId, role, ... }] }
     400, 403, 404, 502, 503 { error }                             `error` is a sentence for the person
 
-What a part, a person or a wire is in the design is again flo2's `drawing-table.ts`. The places are kept by flo2 beside the design, so
+`about` comes for a design started in a chat too, where its project says what it is for. What a part, a person or a wire is in the design is
+again flo2's `drawing-table.ts`. The places are kept by flo2 beside the design, so
 moving a box is no change to the design.
 
 ## Checked against StoryFlow's editor

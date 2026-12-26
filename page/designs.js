@@ -11,6 +11,9 @@ export const KINDS = {
   outside: { label: "Outside system", shape: "cut", color: "#5a5548", asks: "What is it, and what does it do here?", says: "What it is" },
 };
 
+/* What the box at the top is called: while a design is drawn, and once it is one. What is typed in it is the drawing's `about`. */
+export const ABOUT = { asks: "What is this design for? (optional)", says: "What this design is for" };
+
 /* The most a design takes (flo2's gateway, drawing-table.ts). */
 export const MOST = { name: 80, text: 10000 };
 
@@ -34,7 +37,7 @@ export const newBox = (kind, x, y) => ({
 export const newDrawing = () => ({ id: newId("drawing"), top: { boxes: [newBox("part", 0, 0)], wires: [] } });
 /* The same drawing under a new id, so that flo2 takes it for another design. */
 export const asAnother = (drawing) => { const { saved, ...rest } = drawing; return { ...rest, id: newId("drawing") }; };
-export const isUntouched = (drawing) => { const [b, ...more] = drawing.top.boxes; return !more.length && !b.name && !b.text && !b.inside.boxes.length; };
+export const isUntouched = (drawing) => { const [b, ...more] = drawing.top.boxes; return !drawing.about && !more.length && !b.name && !b.text && !b.inside.boxes.length; };
 
 /* A drawing from when parts could stand side by side at the top and the drawing had the name. One part that has the drawing's
    name, or where only one of the two is named, is the system; otherwise the parts go inside a new one. */
