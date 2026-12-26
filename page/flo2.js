@@ -50,7 +50,7 @@ export function pressedBeforeSignIn() {
    again: they came back for their drawing. */
 export async function saveToFlo2(drawing, { back = false } = {}) {
   let answer;
-  try { answer = await ask("/api/drawings", { id: drawing.id, top: drawing.top }); } catch (e) { return { why: e.message }; }
+  try { answer = await ask("/api/drawings", { id: drawing.id, about: drawing.about, top: drawing.top }); } catch (e) { return { why: e.message }; }
   const { status, said } = answer;
   if (status === 401 && back) return { why: "Not saved: you are not signed in to flo2. Your drawing is still here. Press Save to flo2 when you want to sign in." };
   if (status === 401) { sessionStorage.setItem(RESUME, "1"); await signIn(); return { asked: true }; }
@@ -68,8 +68,8 @@ export function designInFlo2(id) {
   const at = `/api/drawings/${encodeURIComponent(id)}`;
   return {
     async open() {
-      const { design, may_move, top, not_drawn } = await told(at);
-      return { drawing: { id: design.id, top, opened: { name: design.name, id: design.id, mayMove: may_move, notDrawn: not_drawn } } };
+      const { design, may_move, about, top, not_drawn } = await told(at);
+      return { drawing: { id: design.id, about, top, opened: { name: design.name, id: design.id, mayMove: may_move, notDrawn: not_drawn } } };
     },
     async save(drawing, before) {
       const places = {};

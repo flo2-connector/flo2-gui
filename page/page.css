@@ -26,6 +26,12 @@ header { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; padding
 #kept.bad { color:#f0a37a; }
 .tools { display:flex; flex-wrap:wrap; gap:8px; margin-left:auto; }
 
+/* Two lines high, and as high as a person pulls it: the drawing below has the room. */
+#about { padding:8px 14px; background:var(--side); border-bottom:1px solid var(--line); }
+#about label { display:flex; gap:14px; margin:0; }
+#about span { width:132px; flex-shrink:0; padding-top:6px; }
+#about textarea { flex:1; min-width:0; min-height:0; max-height:40vh; margin:0; }
+
 main { flex:1; display:flex; min-height:0; }
 aside { background:var(--side); padding:14px; overflow:auto; }
 #palette { width:160px; flex-shrink:0; border-right:1px solid var(--line); }
@@ -48,6 +54,9 @@ label input, label textarea, label select { font-size:15px; color:var(--ink); }
 .row label { flex:1; margin:0; }
 
 @media (max-width:760px) {
+  #about label { flex-direction:column; gap:4px; }
+  #about span { width:auto; padding:0; }
+  #about textarea { flex:none; }
   main { flex-direction:column; }
   #palette { display:none; }
   #panel { width:auto; max-height:38%; border-left:0; border-top:1px solid var(--line); }

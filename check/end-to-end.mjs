@@ -46,6 +46,8 @@ try {
       const name = `Coffee ☕ on ${on}`;
       await b.open();
       await b.type(name); await b.press("#panel textarea"); await b.type("Makes coffee.");
+      const about = `So that a flat of "five" on ${on} has coffee at 7:00.\n\n  - no <b>waiting</b>\n  - quiet \n`;
+      await b.press("#about textarea"); await b.type(about);
       const sys = (await b.top()).boxes[0].id;
       await b.press("#palette button:nth-of-type(1)"); await b.type("Ann");
       await b.button("Join"); await b.type("asks for a cup");
@@ -74,7 +76,10 @@ try {
       check(`${on}: and reads every part`, same(parts.map((x) => x.name), [name, ...inside.boxes.map((x) => x.name)]), JSON.stringify(parts));
       check(`${on}: every word typed in a part, letter for letter`, same(does.map((x) => x.description), ["Makes coffee.", 'Grinds "roasted" beans, 18 g.']), JSON.stringify(does));
       check(`${on}: every wire, and the person`, same(joins.map((x) => x.name), ["asks for a cup", "holds"]) && same(people.map((x) => x.name), ["Ann"]), JSON.stringify([joins, people]));
+      const its = (await words("Project")).map((x) => x.description);
+      check(`${on}: what the whole is for, letter for letter`, its.length === 1 && its[0] === about, JSON.stringify(its));
       const back = await chat("read_my_design_back", { design: saved.id });
+      check(`${on}: and a chat that reads the design back is told it`, back.what_it_is_for === about, JSON.stringify(back).slice(0, 600));
       check(`${on}: read back whole, it says how it began`, JSON.stringify(await words("ChangeEvent")).includes("drew this design on flo2.io") && JSON.stringify(back).length > 500, JSON.stringify(back).slice(0, 400));
 
       /* By level, whatever the ids are: what a person sees. */
@@ -83,6 +88,7 @@ try {
       await b.open({ design: link.replace("?design=", ""), fresh: false });
       const opened = async () => { for (let i = 0; i < 100 && !(await b.run("!!window.page?.design.opened").catch(() => false)); i++) await sleep(50); await sleep(150); };
       await opened();
+      check(`${on}: what it is for is shown, to read`, (await b.value("#about textarea")) === about && (await b.run("document.querySelector('#about textarea').readOnly")), await b.value("#about textarea"));
       check(`${on}: it opens as it was drawn`, plain(seen(await b.top())) === plain(seen(drawn.top)), JSON.stringify([seen(await b.top()), seen(drawn.top)]));
       await chat("use_design_tool", { design: saved.id, tool: "add_component", arguments: { id: "cmp:kettle", name: "kettle", description: "Boils the water.", level: "subsystem" } });
       await chat("use_design_tool", { design: saved.id, tool: "create_edge", arguments: { edge_type: "CONTAINS", from_type: "Component", from_id: (await b.top()).boxes.find((x) => x.kind === "part").id, to_type: "Component", to_id: "cmp:kettle" } });
@@ -99,7 +105,9 @@ try {
         /* Put in the store of a design saved from the page, whose id it keeps. */
         await b.open(); await b.type(`Large on ${on}`); await b.button("Save to flo2");
         for (let i = 0; i < 100 && !(await b.run("!!page.design.saved")); i++) await sleep(50);
-        const id = await b.run("page.design.saved.id"), all = JSON.parse(readFileSync(LARGE, "utf8"));
+        const id = await b.run("page.design.saved.id"), its = await chat("use_design_tool", { design: id, tool: "scan_nodes", arguments: { node_type: "Project" } });
+        check(`${on}: a box left empty writes nothing`, (its.items ?? its.result?.items)?.length === 1 && !JSON.stringify(its).includes("description"), JSON.stringify(its).slice(0, 400));
+        const all = JSON.parse(readFileSync(LARGE, "utf8"));
         const nodes = all.nodes.filter((n) => ["Component", "Actor", "Interface", "Capability"].includes(n.node_type)), there = new Set(nodes.map((n) => n.node_id));
         const doc = { nodes, edges: all.edges.filter((e) => there.has(e.from_id) && there.has(e.to_id)) };
         const mcp = (method, params, sid) => fetch(`${on === "reflow2" ? reflow2 : core}/g/${id}/`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(sid ? { "mcp-session-id": sid } : {}) }, body: JSON.stringify({ jsonrpc: "2.0", ...(method.startsWith("notifications") ? {} : { id: 1 }), method, params }) });
