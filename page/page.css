@@ -67,3 +67,10 @@ details { margin-top:18px; }
 summary { cursor:pointer; color:var(--muted); }
 details ul { padding-left:18px; }
 details li { margin-bottom:6px; }
+.said-so { margin:0; padding-left:18px; }
+.said-so li { margin-bottom:6px; }
+.one { margin:0 0 14px; padding:0 0 14px; border-bottom:1px solid var(--line); }
+.one h3 { margin-top:0; }
+.one textarea, #panel textarea[rows="2"] { min-height:58px; }
+.stands input { display:inline-block; width:auto; margin:0 8px 0 0; }
+.stands .said { margin:6px 0 0; color:var(--ink); font-size:15px; max-height:9em; overflow:auto; }

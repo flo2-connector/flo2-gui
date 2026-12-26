@@ -10,7 +10,7 @@ browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. A story'
 
 A drawing is plain data:
 
-    { id, about?, top: level, saved?: { name, id }, opened?: { name, id, mayMove, notDrawn } }
+    { id, about?, top: level, saved?: { name, id }, opened?: { name, id, mayChange, notDrawn, takenOut, waiting }, back?: [id, ...] }
     level = { boxes: [{ id, kind, name, text, x?, y?, inside?: level }], wires: [{ id, from, to, name, text, flow, offers, ends? }] }
 
 - `about` is what the person said the whole design is for, letter for letter. It is not there when they said nothing.
@@ -22,7 +22,10 @@ A drawing is plain data:
 - A box comes without `x` and `y` when nobody has placed it. The page gives it a place beside the others, without moving them; `before`
   in the next `save` still has none for it, so that place is kept with the first box a person moves.
 - `opened` is there when the drawing is a design in flo2. `notDrawn` holds sentences, one for each thing the design has that boxes and
-  wires cannot show. `flow` may then be `unsaid`, and `ends` says what a wire joins further inside its two boxes.
+  wires cannot show; `takenOut` what was taken out on this page and can come back; `waiting` that a chat has not yet taken up what was
+  changed here. `flow` may then be `unsaid`, and `ends` says what a wire joins further inside its two boxes. Each text also stands on
+  its own there: a part has `purpose` and `does: [{ id, name?, words }]`, a wire `about` and `details`; `text` is all of it in one.
+- `back` is what the person wants put back with the next save.
 
 - In a new drawing, the top holds one part, the whole system, with people and outside systems around it. The system's name is the
   design's. `saved` is the design in flo2 it became; from then on it is shown and not changed.
@@ -44,10 +47,10 @@ A drawing's `id` is what stops a second design: asking again with it is always s
 
 ## Opening a design in flo2
 
-The page's address with `?design=<id>` opens that design instead of the drawing in this browser. Only the places of its boxes can be
-changed here; its words, boxes and wires are changed in a chat. On a phone nothing can.
+The page's address with `?design=<id>` opens that design instead of the drawing in this browser. On a phone, and by someone it is shared
+with to view, it is only looked at.
 
-    GET /api/drawings/<id>                                        200 { design: { name, id }, may_move, about?, top, not_drawn }
+    GET /api/drawings/<id>                                        200 { design: { name, id }, may_move, about?, top, not_drawn, taken_out, waiting_for_a_chat }
     POST /api/drawings/<id>/places { places: { <id>: { x, y } } } 200 { kept }     only the boxes that moved, or had no place
     GET /api/designs                                              200 { designs: [{ name, graphId, role, ... }] }
     400, 403, 404, 502, 503 { error }                             `error` is a sentence for the person
@@ -55,6 +58,26 @@ changed here; its words, boxes and wires are changed in a chat. On a phone nothi
 `about` comes for a design started in a chat too, where its project says what it is for. What a part, a person or a wire is in the design is
 again flo2's `drawing-table.ts`. The places are kept by flo2 beside the design, so
 moving a box is no change to the design.
+
+## Changing a design in flo2
+
+What a person changes stays in this browser until they press "Save changes". The page holds the design as flo2 has it and as the person has
+it; `page/changes.js` tells the two apart, and that difference is the save.
+
+    POST /api/drawings/<id>/changes { visit, save, add: { boxes, functions, wires }, words: [{ id, field, was, now }], take_out, put_back, confirmed? }
+      200 as GET, with { made, saved }      it is in the design; `made` gives the id in the design of each thing added
+      409 { error, behind, confirm }        more goes with what is taken out than the picture shows: ask, then send `confirmed`
+      409 { error, clashes, made, written } something was changed elsewhere: show both and ask. `written`: the rest is in the design
+      400, 403, 404, 413 { error }          refused, and nothing written
+      502, 503 { error }, or no answer      it is not known how much is written
+
+- `words` says what the page was showing (`was`), so a text somebody changed meanwhile is never written over.
+- A save whose end is not known is sent again exactly as it was, under the same `save`, before anything changed since: flo2 finishes it and
+  writes nothing twice. What was changed since goes in the save after it.
+- `visit` is one opening of the page. What was left unsaved goes on under the visit it was made in.
+- `take_out` names only what the person took out by itself. What goes with a box is flo2's to work out, and comes back with it.
+- Unsaved changes are kept under `flo2-changes:<person>:<design>` in this browser, as changes and not as a picture, and are put onto the
+  design as it is when it is next opened. While a save's end is not known the pictures are kept instead.
 
 ## Checked against StoryFlow's editor
 

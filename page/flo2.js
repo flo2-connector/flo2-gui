@@ -1,5 +1,5 @@
-/* Everything the page asks of flo2, for the person signed in: save a drawing as a new design, open a design they have, keep where its
-   boxes sit, and list their designs. The one file that talks to anything but this browser. */
+/* Everything the page asks of flo2, for the person signed in: save a drawing as a new design, open a design they have, change it,
+   keep where its boxes sit, and list their designs. The one file that talks to anything but this browser. */
 const CLERK = { src: "https://clerk.flo2.io/npm/@clerk/clerk-js@6/dist/clerk.browser.js", key: "pk_live_Y2xlcmsuZmxvMi5pbyQ" }; // the key is public by design
 const LONGEST = 60000, RESUME = "flo2-save-after-sign-in";
 
@@ -62,27 +62,44 @@ export async function saveToFlo2(drawing, { back = false } = {}) {
 /* The person's designs, and those shared with them: [{ name, graphId, ... }]. */
 export const myDesigns = async () => (await told("/api/designs")).designs;
 
-/* A design in flo2 as a place a drawing is opened from and saved to (docs/load-and-save.md). What is saved is where its boxes sit, and
-   nothing else: its words, boxes and wires are changed in a chat. */
+/* Who is signed in, so that what one person left in this browser is not shown to another. */
+export const whoIsIt = () => window.Clerk?.user?.id ?? "";
+
+/* A design in flo2 as a place a drawing is opened from and saved to (docs/load-and-save.md). save() keeps where its boxes sit. Everything
+   else a person changes goes in with change(), all of one save at once. */
 export function designInFlo2(id) {
   const at = `/api/drawings/${encodeURIComponent(id)}`;
+  let there = new Set(); // the boxes flo2 has, whose places it keeps
+  const opened = ({ design, may_move, about, top, not_drawn, taken_out, waiting_for_a_chat }) => {
+    there = new Set();
+    (function each(l) { for (const b of l.boxes) { there.add(b.id); if (b.inside) each(b.inside); } })(top);
+    return { id: design.id, about, top, opened: { name: design.name, id: design.id, mayChange: may_move, notDrawn: not_drawn, takenOut: taken_out, waiting: waiting_for_a_chat } };
+  };
   return {
-    async open() {
-      const { design, may_move, about, top, not_drawn } = await told(at);
-      return { drawing: { id: design.id, about, top, opened: { name: design.name, id: design.id, mayMove: may_move, notDrawn: not_drawn } } };
-    },
+    async open() { return { drawing: opened(await told(at)) }; },
     async save(drawing, before) {
-      const places = {};
-      (function moved(now, was) {
-        const old = new Map(was.boxes.map((b) => [b.id, b]));
-        for (const b of now.boxes) {
+      const places = {}, old = new Map();
+      (function each(l) { for (const b of l.boxes) { old.set(b.id, b); if (b.inside) each(b.inside); } })(before.top);
+      (function each(l) {
+        for (const b of l.boxes) {
           const o = old.get(b.id);
-          if (b.x !== o.x || b.y !== o.y) places[b.id] = { x: b.x, y: b.y };
-          if (b.inside) moved(b.inside, o.inside);
+          if (there.has(b.id) && (b.x !== o?.x || b.y !== o?.y)) places[b.id] = { x: b.x, y: b.y };
+          if (b.inside) each(b.inside);
         }
-      })(drawing.top, before.top);
+      })(drawing.top);
       if (Object.keys(places).length) await told(`${at}/places`, { places });
     },
-    onChangedElsewhere() {}, // it is read again when the page is opened again
+    /* What came of it: { drawing, made } when it is in the design, { behind, confirm } when more goes with what is taken out than the
+       picture shows, { clashes, made, written } when something was changed elsewhere. Else it throws a sentence for the person, with
+       `unknown` on it when some of it may be in the design. Sending the same again is always safe. */
+    async change(changes) {
+      const { status, said } = await ask(`${at}/changes`, changes);
+      if (status === 200) return { drawing: opened(said), made: said.made };
+      if (status === 409 && (said.behind || said.clashes)) return said;
+      if (status === 401) throw Object.assign(new Error("Not saved: you are not signed in to flo2. Your changes stay in this browser, and are here again when you are back."), { signIn: true });
+      if (!status) throw Object.assign(new Error("flo2 did not answer, so it is not known whether this was saved. Save again: nothing is saved twice."), { unknown: true });
+      throw Object.assign(new Error(said.error || `flo2 could not save this just now (${status}). Save again in a minute: nothing is saved twice.`), { unknown: status >= 500 });
+    },
+    onChangedElsewhere() {}, // flo2 compares each save with the design as it is then
   };
 }

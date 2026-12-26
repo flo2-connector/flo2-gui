@@ -8,6 +8,76 @@ const three = () => [box("tank", 0, 0), box("pump", 420, 0, { inside: { boxes: [
 /* A system of three parts, with a person and an outside system around it. IN is the level inside the system. */
 const pumps = () => ({ id: "d", top: { boxes: [box("sys", 0, 0, { name: "Watering", inside: { boxes: three(), wires: [wire("w1", "tank", "pump", { name: "water" })] } }), ann(), mains()], wires: [wire("w2", "sys", "mains", { name: "supply" })] } });
 const IN = "design.top.boxes[0].inside";
+/* As flo2 gives a design: each text also on its own. */
+const does = (id, words, name) => ({ id, ...(name === undefined ? {} : { name }), words });
+const part = (id, x, y, { text = "", purpose = text, does = [], ...more } = {}) => box(id, x, y, { text, purpose, does, ...more });
+const iface = (id, from, to, more = {}) => ({ ...wire(id, from, to), about: "", details: "", way: "from", ...more });
+
+/* A flo2 that holds one design and takes changes to it, in the page itself, by its own small code and not the page's. It outlives a
+   reload. `next` is what goes wrong with the next save: "lost" is written and never answered, any other thing is the answer. */
+function flo2Itself(first) {
+  const load = () => JSON.parse(localStorage.getItem("check-flo2")), keep = (d) => localStorage.setItem("check-flo2", JSON.stringify(d));
+  if (!load()) keep({ made: {}, out: {}, next: [], signedIn: true, ...first });
+  window.asked = [];
+  window.flo2 = { get: load, change(work) { const d = load(); work(d); keep(d); } };
+  window.Clerk = { load: async () => {}, get session() { return load().signedIn ? { getToken: async () => "tok" } : null; }, redirectToSignIn(o) { window.sentTo = o; } };
+  const each = (l, on, holder) => { for (const b of l.boxes) { on(b, l, "box", holder); for (const f of b.does ?? []) on(f, b, "does", holder); if (b.inside) each(b.inside, on, b); } for (const w of l.wires) on(w, l, "wire", holder); };
+  const find = (d, id) => { const all = []; each(d.body.top, (x, l, is) => { if (x.id.split("#")[0] === id) all.push({ x, l, is }); }); return all; };
+  const answer = (d) => ({ ...d.body, taken_out: Object.keys(d.out).map((id) => ({ id, kind: "part", name: d.out[id].name, with: [] })) });
+  function take(d, a) {
+    const its = (id) => d.made[id] ?? id, clashes = [];
+    for (const w of a.words) {
+      if (w.id === "design") { if (d.body.about !== w.now) d.body.about = w.now; continue; }
+      const f = w.field === "words" && find(d, w.id)[0]?.is === "box" ? "text" : w.field, now = find(d, w.id)[0]?.x[f];
+      if (now === undefined) clashes.push({ id: w.id, name: w.id, gone: true });
+      else if (now !== w.was && now !== w.now) clashes.push({ id: w.id, name: find(d, w.id)[0].x.name, field: w.field, was: w.was, yours: w.now, now });
+    }
+    for (const b of a.add.boxes) if (d.made[b.id]) { const now = find(d, d.made[b.id])[0].x.name; if (now !== b.name) clashes.push({ id: d.made[b.id], name: now, field: "name", yours: b.name, now }); }
+    if (clashes.length) return { status: 409, body: { error: "Something was changed elsewhere.", clashes, made: d.made, written: false } };
+    for (const w of a.words) if (w.id !== "design") for (const { x, is } of find(d, w.id)) x[w.field === "words" && is === "box" ? "text" : w.field] = w.now;
+    for (const b of a.add.boxes) if (!d.made[b.id]) { d.made[b.id] = "cmp:" + (b.name || "new"); const l = b.in ? find(d, its(b.in))[0].x.inside : d.body.top; l.boxes.push({ id: d.made[b.id], kind: b.kind, name: b.name, text: b.words, x: b.x, y: b.y, ...(b.kind === "part" ? { purpose: b.words, does: [], inside: { boxes: [], wires: [] } } : {}) }); }
+    for (const f of a.add.functions) if (!d.made[f.id]) { d.made[f.id] = "cap:" + f.words; find(d, its(f.of))[0].x.does.push({ id: d.made[f.id], words: f.words }); }
+    for (const w of a.add.wires) if (!d.made[w.id]) { d.made[w.id] = "ifc:" + w.name; find(d, its(w.from))[0].l.wires.push({ ...w, text: w.about, id: d.made[w.id], from: its(w.from), to: its(w.to) }); }
+    for (const id of a.take_out) for (const { x, l, is } of find(d, id)) { if (is === "box") { d.out[id] = x; l.boxes = l.boxes.filter((b) => b !== x); l.wires = l.wires.filter((w) => w.from !== id && w.to !== id); } else if (is === "wire") l.wires = l.wires.filter((w) => w !== x); else l.does = l.does.filter((f) => f !== x); }
+    for (const id of a.put_back) if (d.out[id]) { d.body.top.boxes[0].inside.boxes.push(d.out[id]); delete d.out[id]; }
+    d.body.waiting_for_a_chat = true;
+    return { status: 200, body: { ...answer(d), made: d.made, saved: [] } };
+  }
+  window.fetch = async (url, o) => {
+    const body = o.body && JSON.parse(o.body), d = load(), what = url.split("/")[4];
+    asked.push({ url, method: o.method, body });
+    let out = !what ? { status: 200, body: answer(d) } : { status: 200, body: { kept: 1 } };
+    if (what === "places") for (const [id, at] of Object.entries(body.places)) for (const { x } of find(d, id)) Object.assign(x, at);
+    if (what === "changes") {
+      const next = d.next.shift();
+      out = next && next !== "lost" ? next : take(d, body);
+      if (next === "lost") out = null;
+    }
+    keep(d);
+    if (!out) throw new TypeError("gone");
+    return { status: out.status, ok: out.status < 300, json: async () => out.body };
+  };
+}
+
+/* A design in flo2 that a person changes, and what the checks of that ask of it. */
+function editing(b) {
+  const first = () => ({ body: {
+    design: { name: "Watering", id: "abc" }, may_move: true, about: "A green garden.", not_drawn: [], waiting_for_a_chat: false,
+    top: { boxes: [part("cmp:sys", 0, 0, { name: "Watering", inside: {
+      boxes: [part("cmp:tank", 0, 0, { name: "tank", purpose: "Holds rain.", text: "Holds rain.\n\n- fills\n- stays clean", does: [does("cap:fills", "fills"), does("cap:clean", "No algae.", "stays clean")] }), part("cmp:pump", 420, 0, { name: "pump", text: "stays clean", does: [does("cap:clean", "No algae.", "stays clean")], purpose: "" }), part("cmp:bed", 840, 160, { name: "bed" })],
+      wires: [iface("ifc:water", "cmp:tank", "cmp:pump", { name: "water", about: "rain", details: "12 mm hose" }), iface("ifc:water#2", "cmp:tank", "cmp:bed", { name: "water", about: "rain", details: "12 mm hose" })],
+    } }), { ...ann(), id: "act:ann", text: "Waters." }], wires: [] } } });
+  const open = (more) => b.open({ design: "abc", before: `(${flo2Itself})(${JSON.stringify({ ...first(), ...more })})` });
+  const again = async () => { const s = `(${flo2Itself})(${JSON.stringify(first())})`; await b.close(); await b.open({ design: "abc", before: s, fresh: false }); };
+  const sent = () => b.run("asked.filter((a)=>/changes$/.test(a.url)).map((a)=>a.body)"), kept = () => b.text("#kept"), says = () => b.text("#panel");
+  const fill = async (selector, text) => { await b.press(selector); await b.run(`document.activeElement.select()`); await b.type(text); };
+  const inside = () => b.run("page.design.top.boxes[0].inside"), named = async (n) => (await inside()).boxes.find((x) => x.name === n);
+  const saved = () => b.until("document.getElementById('save').textContent==='Save changes'&&document.getElementById('save').disabled");
+  const into = async () => { await open(); await b.into("cmp:sys"); };
+  const save = async () => { await b.press("#save"); await saved(); }, asks = async (words) => { await b.press("#save"); return b.until(`${words}.test(document.querySelector('#panel').textContent)`); };
+  return { first, open, into, again, sent, kept, says, fill, inside, named, saved, save, asks };
+}
+const plain = (x) => JSON.stringify(x);
 
 const parts = {
   /* A person starts with nothing and draws a design by hand. */
@@ -202,13 +272,16 @@ const parts = {
     const steady = (await b.text("#save")) === "Saving…" && await shown(); await b.run("answer()"); await b.until("!!page.design.saved");
     check("left empty, nothing is sent of it, and a saved design has no empty box", steady && (await b.run("Object.keys(asked[0].body).join()")) === "id,top" && !(await shown()), JSON.stringify(await b.run("asked")));
 
-    const design = { ...made, may_move: true, top: pumps().top, not_drawn: [] };
+    const design = { ...made, may_move: false, top: pumps().top, not_drawn: [], taken_out: [], waiting_for_a_chat: false };
     await b.open({ design: "abc", before: flo2({ ...design, about: FOR }, true) });
     check("a design that says what it is for shows it, to read", (await shown()) && (await b.value(box)) === FOR && (await label()) === "What this design is for" && await b.run(`document.querySelector('${box}').readOnly`), await b.value(box));
+    await b.open({ design: "abc", before: flo2({ ...design, may_move: true, about: FOR }, true) });
     const s = await b.where("ann"); await b.drag(s, [s[0] + 40, s[1] + 20]);
-    check("and moving a box there sends its place and no words", (await b.run("Object.keys(asked.at(-1).body).join()")) === "places");
+    check("where they may change it, moving a box there sends its place and no words", (await b.run("Object.keys(asked.at(-1).body).join()")) === "places");
     await b.open({ design: "abc", before: flo2(design, true) });
     check("one that does not say has no box for it", !(await shown()));
+    await b.open({ design: "abc", before: flo2({ ...design, may_move: true }, true) }); await b.press(box); await b.type("Greens."); await b.press("#save");
+    check("but for someone who may change it, and what they write is saved with the rest", (await shown()) && JSON.stringify(await b.run("asked.at(-1).body.words")) === '[{"id":"design","field":"about","was":"","now":"Greens."}]', JSON.stringify(await b.run("asked")));
 
     const cramped = [];
     for (const [width, phone] of [[360], [620], [800], [1000], ...(b.phones ? [[390, true]] : [])]) {
@@ -368,11 +441,11 @@ const parts = {
     const flo2 = (answers, { signedIn = true } = {}) => `window.asked=[]; window.answers=${JSON.stringify(answers)};
       window.Clerk={load:async()=>{},session:${signedIn}?{getToken:async()=>'tok'}:null,redirectToSignIn(o){window.sentTo=o}};
       window.fetch=async(url,o)=>{asked.push({url,method:o.method,body:o.body&&JSON.parse(o.body)});const a=(answers[url]||[{status:404,body:{error:'There is no such design among yours.'}}]);const one=a.length>1?a.shift():a[0];if(!one.status)throw new TypeError('gone');return{status:one.status,ok:one.status<300,json:async()=>one.body}}`;
-    const level = (boxes = [], wires = []) => ({ boxes, wires }), unplaced = (id, more) => { const { x, y, ...rest } = box(id, 0, 0, more); return rest; };
+    const level = (boxes = [], wires = []) => ({ boxes, wires }), unplaced = (id, more) => { const { x, y, ...rest } = part(id, 0, 0, more); return rest; };
     /* As a chat may leave a design: two parts at the top, one box added since the others were placed, a level nobody ever placed, a wire that says little. */
-    const top = level([box("cmp:pump", 0, 0, { text: "Moves water.", inside: level([unplaced("cmp:motor"), unplaced("cmp:seal"), unplaced("cmp:hall"), unplaced("cmp:fan"), unplaced("cmp:lid")], [wire("ifc:turns", "cmp:motor", "cmp:seal")]) }), box("cmp:bed", 500, 40), unplaced("cmp:valve", { name: "valve" }), { ...ann(), id: "act:ann" }, unplaced("cmp:mix"), unplaced("cmp:feed")],
-      [wire("ifc:dose", "cmp:feed", "cmp:mix"), wire("ifc:into", "cmp:mix", "cmp:bed"), wire("ifc:water", "cmp:pump", "cmp:bed", { name: "water", flow: "unsaid", ends: { offered: ["motor"], used: ["cmp:bed"] } })]);
-    const design = (more) => ({ status: 200, body: { design: { name: "Watering", id: "abc" }, may_move: true, top, not_drawn: ['The interface "spare" is joined to no part.'], ...more } });
+    const top = level([part("cmp:pump", 0, 0, { text: "Moves water.", inside: level([unplaced("cmp:motor"), unplaced("cmp:seal"), unplaced("cmp:hall"), unplaced("cmp:fan"), unplaced("cmp:lid")], [iface("ifc:turns", "cmp:motor", "cmp:seal")]) }), part("cmp:bed", 500, 40), unplaced("cmp:valve", { name: "valve" }), { ...ann(), id: "act:ann" }, unplaced("cmp:mix"), unplaced("cmp:feed")],
+      [iface("ifc:dose", "cmp:feed", "cmp:mix"), iface("ifc:into", "cmp:mix", "cmp:bed"), iface("ifc:water", "cmp:pump", "cmp:bed", { name: "water", flow: "unsaid", ends: { offered: ["motor"], used: ["cmp:bed"] } })]);
+    const design = (more) => ({ status: 200, body: { design: { name: "Watering", id: "abc" }, may_move: true, top, not_drawn: ['The interface "spare" is joined to no part.'], taken_out: [], waiting_for_a_chat: false, ...more } });
     const URL = "/api/drawings/abc", kept = { [URL + "/places"]: [{ status: 200, body: { kept: 1 } }] };
     const boxAt = (id) => b.run(`(({x,y})=>[x,y])(page.design.top.boxes.find((b)=>b.id===${JSON.stringify(id)}))`);
 
@@ -385,7 +458,7 @@ const parts = {
     check("several of them follow their own wires there, and none lies on another", fx >= 730 && fy === 0 && mx > fx && vy > 0 && vx >= 730, JSON.stringify([fx, fy, mx, vx, vy]));
     check("nothing is written by opening it, and there is nothing to undo", (await b.run("asked.length")) === 1 && await b.run("document.getElementById('undo').disabled"));
     check("what a picture can't show is said", /not drawn: 1/.test(await b.text("#panel summary")) && /"spare" is joined to no part/.test(await b.text("#panel details")));
-    check("saving, starting over and adding are not offered", await b.run("['save','clear','palette'].every(i=>document.getElementById(i).hidden)"));
+    check("starting over is not offered, and there is nothing to save", await b.run("document.getElementById('clear').hidden && document.getElementById('save').disabled"));
     await b.shot("6-opened");
     await b.click(await b.where("ifc:water"));
     check("a wire says which way only if the design does, and what it joins further inside", (await b.run("document.querySelector('#panel select').selectedOptions[0].textContent")) === "The design does not say" && /Offered by motor. Used by cmp:bed./.test(await b.text("#panel")), await b.text("#panel"));
@@ -398,11 +471,6 @@ const parts = {
     check("the next move sends only the box that moved", (await b.run("Object.keys(asked.at(-1).body.places).join()")) === "cmp:pump");
     await b.press("#undo");
     check("undo puts it back, in flo2 too", JSON.stringify(await boxAt("cmp:pump")) === "[0,0]" && JSON.stringify(await b.run("asked.at(-1).body.places")) === '{"cmp:pump":{"x":0,"y":0}}');
-    await b.click(await b.where("cmp:pump")); await b.key("Delete"); await b.drag(await b.where("cmp:pump"), await b.where("cmp:bed"));
-    const c = await b.middle("#canvas"); await sleep(400); await b.click([c[0], c[1] + 250], { count: 2 });
-    check("words, boxes and wires can't be changed", await b.run("page.design.top.boxes.length===6 && page.design.top.wires.length===3 && page.path.length===0"));
-    await b.press("#undo"); await b.click(await b.where("cmp:pump"));
-    check("and read as what they are", await b.run("document.querySelector('#panel textarea').readOnly && document.querySelector('#panel textarea').value==='Moves water.' && /What it does/.test(document.querySelector('#panel').textContent)"));
     await b.into("cmp:pump");
     const inner = await b.run("page.design.top.boxes[0].inside.boxes.map((b)=>[b.x,b.y])");
     check("a level nobody placed is laid out: no box on another, joined ones side by side, the rest in rows", inner.every(([x, y], i) => inner.every(([p, q], j) => i === j || Math.abs(x - p) >= 230 || Math.abs(y - q) >= 60)) && inner[0][0] < inner[1][0] && new Set(inner.slice(2).map(([, y]) => y)).size === 1, JSON.stringify(inner));
@@ -419,6 +487,11 @@ const parts = {
     check("a design shared to view says why it does not move", /shared with you to view/.test(await b.text("#panel")), await b.text("#panel"));
     const w = await b.where("cmp:bed"); await b.drag(w, [w[0] + 60, w[1] + 60]);
     check("and it does not move", JSON.stringify(await boxAt("cmp:bed")) === "[500,40]" && (await b.run("asked.length===1 && document.getElementById('arrange').disabled")));
+    await b.click(await b.where("cmp:pump")); await b.key("Delete");
+    const mid = await b.middle("#canvas"); await sleep(400); await b.click([mid[0], mid[1] + 250], { count: 2 });
+    check("nor can its words, boxes and wires be changed", await b.run("page.design.top.boxes.length===6 && page.design.top.wires.length===3 && ['save','palette'].every(i=>document.getElementById(i).hidden)"));
+    await b.click(await b.where("cmp:pump"));
+    check("they read as what they are", await b.run("document.querySelector('#panel textarea').readOnly && document.querySelector('#panel textarea').value==='Moves water.' && /What it is for/.test(document.querySelector('#panel').textContent) && !/Add something|Delete/.test(document.querySelector('#panel').textContent)"), await b.text("#panel"));
 
     await b.open({ design: "abc", before: flo2({ [URL]: [design({ top: level(), not_drawn: [] })] }) });
     check("a design with no parts says so", /has no parts yet/.test(await b.text("#empty")), await b.text("#empty"));
@@ -443,6 +516,148 @@ const parts = {
       check("on a phone it is looked at, and no box moves", JSON.stringify(await boxAt("cmp:bed")) === "[500,40]" && (await b.run("asked.length")) === 1);
       await b.shot("6-phone");
     }
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+
+  /* A design that is in flo2 is changed, and flo2 has it all when the person says so. */
+  async edit(b, check) {
+    const { open, sent, kept, says, fill, inside, named, save } = editing(b);
+    await open();
+    check("a design they may change is offered what a drawing is, but for a second whole", (await b.text("#palette")) === "AddPersonOutside system" && await b.run("document.getElementById('save').disabled && !document.getElementById('save').hidden && document.getElementById('clear').hidden"), await b.text("#palette"));
+    await b.click(await b.where("cmp:sys")); await b.key("Delete");
+    check("the whole system stays", /so it stays/.test(await b.text("#message")) && (await b.top()).boxes.length === 2);
+    await b.into("cmp:sys");
+    await b.click(await b.where("cmp:pump")); await fill("#panel input", "feed pump");
+    check("a name is typed as always, and nothing goes to flo2 yet", (await named("feed pump")).id === "cmp:pump" && !(await sent()).length && (await kept()) === "1 change not saved to flo2 yet", await kept());
+    await fill("#panel textarea", "So that no can is carried.");
+    check("each thing a part does stands on its own, and says who else does it", /"tank" does this too/.test(await says()), await says());
+    await b.button("Add another thing it does"); await b.type("moves 8 l a minute");
+    check("a thing it does is added with one click, and shows on the box", /- moves 8 l a minute/.test((await named("feed pump")).text), (await named("feed pump")).text);
+    await fill("#panel .one textarea", "No algae, ever.");
+    await b.shot("8-part");
+    check("a shared one is changed for both", (await named("tank")).does[1].words === "No algae, ever.");
+    await b.press("#palette button"); await b.type("timer");
+    await b.run(`(()=>{const s=document.querySelector('#panel .row select');s.value='cmp:pump'})()`); await b.button("Join"); await b.type("start");
+    await b.press("#panel textarea"); await b.type("on and off");
+    check("which side offers a new wire can be said", await b.run("!document.querySelectorAll('#panel select')[1].disabled"));
+    const water = await b.run("page.design.top.boxes[0].inside.wires[0].id"); await b.run(`page.drawing.pick(null)`);
+    await b.click(await b.where(water));
+    check("not that of one that was there, and why", (await b.run("document.querySelectorAll('#panel select')[1].disabled")) && /delete it and join/.test(await says()), await says());
+    await fill("#panel textarea:not([rows])", "16 mm hose");
+    await b.run("(()=>{const s=document.querySelector('#panel select');s.value='both';s.dispatchEvent(new Event('change'))})()");
+    check("an interface drawn as two wires is changed as one", (await inside()).wires.filter((w) => w.details === "16 mm hose").length === 2 && (await inside()).wires.filter((w) => w.flow === "both").length === 2, plain((await inside()).wires));
+    await b.shot("8-changed");
+    await b.press("#undo"); await b.press("#redo");
+    await b.press("#trail button"); // up to the whole
+    await b.press("#about textarea"); await b.key("End", 2); await b.type(" And a dry cellar.");
+    check("what is not saved is counted", /^\d+ changes not saved to flo2 yet$/.test(await kept()), await kept());
+    await b.run("page.look('cmp:sys')"); await sleep(300);
+    const list = await says();
+    check("each change in a line", ['Added "timer"', 'Added "start"', 'Changed the name of "pump"', "Changed what the design is for", 'Added to what "feed pump" does: "moves 8 l a minute"', 'Changed the details of "water"', 'Changed the direction of "water"'].every((t) => list.includes(t)), list);
+    await save();
+    const [body, ...more] = await sent(), timer = body?.add.boxes[0];
+    check("one save holds what was changed, each with what it was, and nothing else", !more.length && plain(body.words) === plain([
+      { id: "design", field: "about", was: "A green garden.", now: "A green garden. And a dry cellar." },
+      { id: "cap:clean", field: "words", was: "No algae.", now: "No algae, ever." },
+      { id: "cmp:pump", field: "name", was: "pump", now: "feed pump" }, { id: "cmp:pump", field: "purpose", was: "", now: "So that no can is carried." },
+      { id: "ifc:water", field: "details", was: "12 mm hose", now: "16 mm hose" }, { id: "ifc:water", field: "way", was: "from", now: "both" }]) && !body.take_out.length && !body.put_back.length, plain(body));
+    check("what was added comes with where it goes", timer.in === "cmp:sys" && timer.name === "timer" && timer.kind === "part" && Number.isFinite(timer.x) && plain(body.add.functions.map(({ of, words }) => [of, words])) === '[["cmp:pump","moves 8 l a minute"]]' && plain(body.add.wires.map(({ from, to, name, about, flow, offers }) => [from, to, name, about, flow, offers])) === plain([[timer.id, "cmp:pump", "start", "on and off", "forward", "from"]]), plain(body.add));
+    check("then the page shows the design as it is in flo2, on the same level", (await kept()) === "Saved to flo2" && (await named("timer")).id === "cmp:timer" && plain(await b.run("page.path")) === '["cmp:sys"]' && await b.run("document.getElementById('undo').disabled"), await kept());
+    await b.press("#trail button");
+    check("and says how a chat takes it up", /Waiting for a chat/.test(await says()) && /take up what was changed/.test(await says()), await says());
+    await b.shot("8-saved");
+
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+
+  /* Left unsaved, and the design moved on; and the same thing changed elsewhere. */
+  async clash(b, check) {
+    const { into, again, sent, kept, says, fill, inside, named, save, asks } = editing(b);
+    await into(); await b.click(await b.where("cmp:bed")); await fill("#panel input", "flower bed");
+    await b.press("#palette button"); await b.type("rain gauge");
+    await b.run(`flo2.change((d)=>{const l=d.body.top.boxes[0].inside; l.boxes.push({...l.boxes[2],id:'cmp:fence',name:'fence',x:0,y:600}); l.boxes[0].name='rain tank'})`);
+    await again(); await b.into("cmp:sys");
+    check("closed and opened again, what was not saved is here, on the design as it is now", !!(await named("flower bed")) && !!(await named("rain gauge")) && !!(await named("fence")) && !!(await named("rain tank")) && (await kept()) === "2 changes not saved to flo2 yet" && !(await sent()).length, plain((await inside()).boxes.map((x) => x.name)) + await kept());
+    await b.button("Drop these changes");
+    check("it can be dropped", !!(await named("bed")) && !(await named("rain gauge")) && await b.run("document.getElementById('save').disabled"));
+    await b.press("#undo");
+    check("and undo brings it back", !!(await named("flower bed")) && !!(await named("rain gauge")));
+
+    await b.run(`flo2.change((d)=>{const l=d.body.top.boxes[0].inside; l.boxes.find((x)=>x.id==='cmp:bed').name='rose bed'})`);
+    await asks("/Changed elsewhere/");
+    check("changed elsewhere meanwhile: both are shown, and nothing is chosen for them", /flower bed/.test(await says()) && /rose bed/.test(await says()) && await b.run("[...document.querySelectorAll('#panel button')].at(-1).disabled && ![...document.querySelectorAll('#panel [type=radio]')].some((r)=>r.checked)"), await says());
+    await b.shot("8-clash");
+    await b.click(await b.where("cmp:pump")); await b.press("#save");
+    check("looking at something else first, the question is still there", /Changed elsewhere/.test(await says()) && (await sent()).length === 1);
+    await b.press("#panel [type=radio]"); await b.click(await b.where("cmp:pump")); await save(); // what was chosen is kept too
+    check("theirs stands where they say so, against what is there now", plain((await sent()).at(-1).words) === plain([{ id: "cmp:bed", field: "name", was: "rose bed", now: "flower bed" }]) && !!(await named("flower bed")) && !!(await named("rain gauge")), plain((await sent()).at(-1)));
+    await b.click(await b.where("cmp:bed")); await fill("#panel input", "lawn");
+    await b.run(`flo2.change((d)=>{const l=d.body.top.boxes[0].inside; l.boxes.find((x)=>x.id==='cmp:bed').name='meadow'; l.boxes=l.boxes.filter((x)=>x.id!=='cmp:fence')})`);
+    await asks("/Changed elsewhere/");
+    const n = (await sent()).length; await b.press("#panel .stands:nth-of-type(2) [type=radio]"); await b.press("#panel .actions button"); await sleep(300);
+    check("where the other one stands, nothing is left to save", (await sent()).length === n && !!(await named("meadow")) && await b.run("document.getElementById('save').disabled"), plain((await sent()).slice(n)));
+
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+
+  /* flo2's answer to a save is lost, with everything written. */
+  async lost(b, check) {
+    const { into, again, sent, kept, says, fill, inside, named, saved, asks } = editing(b);
+    await into(); await b.press("#palette button"); await b.type("valve"); const v = await b.run("page.design.top.boxes[0].inside.boxes.at(-1).id");
+    await b.run("flo2.change((d)=>{d.next=['lost']})"); await asks("/Not known to be saved/");
+    check("no answer: that is said, and the change is still here", /nothing is saved twice/.test(await says()) && !!(await named("valve")) && (await kept()) === "Your last save may not be complete", await says());
+    await b.click(await b.where(v)); await fill("#panel input", "tap");
+    await again(); await b.into("cmp:sys");
+    check("even when the page is closed on it", /did not say how your last save ended/.test(await says()) && (await inside()).boxes.filter((x) => /valve|tap/.test(x.name)).length === 1, await says());
+    await b.press("#save"); await b.until("window.asked.filter((a)=>/changes$/.test(a.url)).length===2"); await saved();
+    const [one, two] = await sent();
+    check("saving again finishes it first, then takes what came after", one.add.boxes[0].name === "valve" && one.save !== two.save && one.visit === two.visit && !two.add.boxes.length && plain(two.words) === '[{"id":"cmp:valve","field":"name","was":"valve","now":"tap"}]', plain([one, two]));
+    check("and it is there once", (await b.run("flo2.get().body.top.boxes[0].inside.boxes.filter((x)=>/valve|tap/.test(x.name)).length")) === 1 && (await named("tap")).id === "cmp:valve");
+
+    /* And a chat changed what that save made, before it could be finished. */
+    await b.press("#palette button"); await b.type("butt"); const w = await b.run("page.design.top.boxes[0].inside.boxes.at(-1).id");
+    await b.run("flo2.change((d)=>{d.next=['lost']})"); await asks("/Not known to be saved/"); await b.click(await b.where(w)); await fill("#panel input", "barrel");
+    await b.run(`flo2.change((d)=>{d.body.top.boxes[0].inside.boxes.find((x)=>x.id==='cmp:butt').name='cask'})`);
+    await asks("/Changed elsewhere/"); check("a chat changed what that save made: the person's last words and the chat's are shown", /Yoursbarrel/.test(await says()) && /nowcask/.test(await says()), await says());
+    await b.press("#panel [type=radio]"); await b.press("#save"); await b.until("flo2.get().body.top.boxes[0].inside.boxes.some((x)=>x.name==='barrel')"); await saved();
+    check("theirs stands, and it is there once", plain(await b.run("flo2.get().body.top.boxes[0].inside.boxes.filter((x)=>/butt|barrel|cask/.test(x.name)).map((x)=>[x.id,x.name])")) === '[["cmp:butt","barrel"]]' && (await named("barrel"))?.id === "cmp:butt", plain(await sent()));
+
+    await b.click(await b.where("cmp:bed")); await fill("#panel input", "lawn"); await b.run("flo2.change((d)=>{d.signedIn=false})"); await asks("/not signed in/");
+    check("signed out meanwhile: they are asked in, and nothing is lost", (await b.run("[...document.querySelectorAll('#panel button')].some((x)=>x.textContent==='Sign in')")) && !!(await named("lawn")) && (await kept()) === "1 change not saved to flo2 yet", await says());
+    await b.run("flo2.change((d)=>{d.signedIn=true;d.next=[{status:400,body:{error:'A design can be drawn 12 levels deep.'}}]})"); await asks("/12 levels/");
+    check("what flo2 will not take is said, and stays here", /Not saved/.test(await says()) && !!(await named("lawn")), await says());
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+
+  /* Taking out, and putting back. */
+  async out(b, check) {
+    const { first, into, sent, kept, says, fill, inside, named, saved, save, asks } = editing(b);
+    await into(); await b.click(await b.where("cmp:pump")); await b.key("Delete");
+    await b.run(`flo2.change((d)=>{d.next=[{status:409,body:{error:'More goes with this.',behind:['Inside "pump": "motor".'],confirm:'c1'}}]})`);
+    await asks("/More goes with it/");
+    check("more goes with it than the picture shows: that is said first", /"motor"/.test(await says()) && (await b.run("flo2.get().body.top.boxes[0].inside.boxes.some((x)=>x.id==='cmp:pump')")), await says());
+    await b.button("Go back"); check("going back leaves it to undo", !(await b.run("document.getElementById('undo').disabled")) && /Took out "pump"/.test(await says()), await says());
+    await b.run(`flo2.change((d)=>{d.next=[{status:409,body:{error:'More goes with this.',behind:['Inside "pump": "motor".'],confirm:'c1'}}]})`);
+    await asks("/More goes with it/"); await b.button("Take it out and save"); await saved();
+    const gone = (await sent()).at(-1);
+    check("a yes goes with the save, and only the box is named: its wires are flo2's to know", gone.confirmed === "c1" && plain(gone.take_out) === '["cmp:pump"]', plain(gone));
+    await b.press("#trail button");
+    check("what was taken out is listed, to put back", /Taken out on this page/.test(await says()) && /"pump"/.test(await says()), await says());
+    await b.button("Put back"); check("that waits for the save like the rest", /comes back when you save/.test(await says()) && (await kept()) === "1 change not saved to flo2 yet", await says());
+    await b.button("Leave it out"); check("and can be left", await b.run("document.getElementById('save').disabled"));
+    await b.button("Put back"); await save();
+    check("then it is back", plain((await sent()).at(-1).put_back) === '["cmp:pump"]' && !!(await named("pump")) && !/Taken out/.test(await says()));
+
+    await b.into("cmp:sys"); const wires = (await inside()).wires.length; await b.click(await b.where("cmp:tank"));
+    await fill("#panel .one textarea", "x"); await b.key("Backspace"); await b.press("#save"); await sleep(200);
+    check("a thing it does can't be saved empty, and the page says which", /what "tank" does/i.test(await b.text("#message")), await b.text("#message"));
+    await b.button("Take this out"); await save();
+    check("it is taken out by itself", plain((await sent()).at(-1).take_out) === '["cap:fills"]' && (await inside()).wires.length === wires, plain((await sent()).at(-1)));
+
+    /* A design with no one whole takes a part at the top; one with nothing at all is begun here. */
+    const none = first(); none.body.top = { boxes: [], wires: [] }; await b.open({ design: "abc", before: `(${flo2Itself})(${JSON.stringify(none)})` });
+    await b.press("#palette button"); await b.type("Shed"); await save();
+    check("a design with no parts is given its first one here", (await b.top()).boxes[0]?.id === "cmp:Shed" && !("in" in (await sent())[0].add.boxes[0]), plain(await b.top()));
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
   },
 
@@ -480,6 +695,12 @@ const parts = {
       const ms = await b.run(`(async()=>{const f=document.querySelector('#panel input'),t=[];for(let i=0;i<30;i++){const a=performance.now();f.value+='x';f.dispatchEvent(new Event('input'));await Promise.resolve();t.push(performance.now()-a);await new Promise(r=>setTimeout(r,5))}t.sort((a,b)=>a-b);return t[15]})()`);
       check(`${count} boxes: a letter is taken and kept in under 16 ms`, ms < 16, ms.toFixed(1) + " ms");
     }
+    /* In a design that is in flo2 each letter is also told apart from what flo2 has. */
+    const top = { boxes: [part("cmp:sys", 0, 0, { inside: { boxes: Array.from({ length: 300 }, (_, i) => part("cmp:b" + i, (i % 20) * 290, Math.floor(i / 20) * 190, { text: "Does one thing.", purpose: "", does: [does("cap:" + i, "Does one thing and says when it is done.")] })), wires: Array.from({ length: 299 }, (_, i) => iface("ifc:w" + i, "cmp:b" + i, "cmp:b" + (i + 1))) } })], wires: [] };
+    await b.open({ design: "abc", before: `(${flo2Itself})(${JSON.stringify({ body: { design: { name: "Large", id: "abc" }, may_move: true, not_drawn: [], waiting_for_a_chat: false, top } })})` });
+    await b.into("cmp:sys"); await b.run("[...document.querySelectorAll('#panel .list button')][0].click()");
+    const ms = await b.run(`(async()=>{const f=document.querySelector('#panel .one textarea'),t=[];for(let i=0;i<30;i++){const a=performance.now();f.value+='x';f.dispatchEvent(new Event('input'));await Promise.resolve();t.push(performance.now()-a);await new Promise(r=>setTimeout(r,5))}t.sort((a,b)=>a-b);return t[15]})()`);
+    check("300 boxes of a design in flo2: the same", ms < 16 && /1 change not saved/.test(await b.text("#kept")), ms.toFixed(1) + " ms");
   },
 };
 

@@ -1,5 +1,6 @@
 // A drawing made by hand in the real page, saved through flo2's real gateway, read back out of the design through its chat door, and
-// opened on the page again, where a box a chat added stands beside the others and a moved one stays moved.
+// opened on the page again, where a box a chat added stands beside the others and a moved one stays moved. Then it is changed on the page:
+// a chat reads each change in the design, is owed it, and one made in both places is asked about.
 // Once with new designs starting on each engine. Needs, beside what check.mjs needs:
 //   FLO2           a checkout of flo2 with its packages installed
 //   DATABASE_URL   an empty Postgres 17 with flo2's migrations run
@@ -59,8 +60,8 @@ try {
       const t0 = performance.now(); await b.button("Save to flo2");
       for (let i = 0; i < 200 && (await b.text("#save")) === "Saving…"; i++) await sleep(50);
       console.log(`      saved on ${on} in ${Math.round(performance.now() - t0)} ms, seen from the page`);
-      const saved = await b.run("page.design.saved");
-      check(`${on}: the page says it is saved`, saved && (await b.text("#panel h2")) === `Saved as "${name}"`, await b.text("#message"));
+      const saved0 = await b.run("page.design.saved");
+      check(`${on}: the page says it is saved`, saved0 && (await b.text("#panel h2")) === `Saved as "${name}"`, await b.text("#message"));
       await b.shot("5-end-to-end-" + on);
 
       const chat = async (tool, args) => {
@@ -69,8 +70,8 @@ try {
         try { return r.result.structuredContent ?? JSON.parse(text); } catch { return text; }
       };
       const listed = JSON.stringify(await chat("list_my_designs", {}));
-      check(`${on}: a chat lists it among the person's designs`, saved && listed.includes(saved.id) && listed.includes(name), listed.slice(0, 600));
-      const words = async (type) => { const r = await chat("use_design_tool", { design: saved.id, tool: "scan_nodes", arguments: { node_type: type } }); const items = r.items ?? r.result?.items; if (!items) throw new Error(JSON.stringify(r).slice(0, 800)); return items.map((n) => n.properties); };
+      check(`${on}: a chat lists it among the person's designs`, saved0 && listed.includes(saved0.id) && listed.includes(name), listed.slice(0, 600));
+      const words = async (type) => { const r = await chat("use_design_tool", { design: saved0.id, tool: "scan_nodes", arguments: { node_type: type } }); const items = r.items ?? r.result?.items; if (!items) throw new Error(JSON.stringify(r).slice(0, 800)); return items.map((n) => n.properties); };
       const [parts, does, joins, people] = await Promise.all(["Component", "Capability", "Interface", "Actor"].map(words)), inside = drawn.top.boxes[0].inside;
       const same = (a, c) => JSON.stringify([...a].sort()) === JSON.stringify([...c].sort());
       check(`${on}: and reads every part`, same(parts.map((x) => x.name), [name, ...inside.boxes.map((x) => x.name)]), JSON.stringify(parts));
@@ -78,20 +79,20 @@ try {
       check(`${on}: every wire, and the person`, same(joins.map((x) => x.name), ["asks for a cup", "holds"]) && same(people.map((x) => x.name), ["Ann"]), JSON.stringify([joins, people]));
       const its = (await words("Project")).map((x) => x.description);
       check(`${on}: what the whole is for, letter for letter`, its.length === 1 && its[0] === about, JSON.stringify(its));
-      const back = await chat("read_my_design_back", { design: saved.id });
+      const back = await chat("read_my_design_back", { design: saved0.id });
       check(`${on}: and a chat that reads the design back is told it`, back.what_it_is_for === about, JSON.stringify(back).slice(0, 600));
       check(`${on}: read back whole, it says how it began`, JSON.stringify(await words("ChangeEvent")).includes("drew this design on flo2.io") && JSON.stringify(back).length > 500, JSON.stringify(back).slice(0, 400));
 
       /* By level, whatever the ids are: what a person sees. */
-      const seen = (l) => { const n = new Map(l.boxes.map((x) => [x.id, x.name])); return { boxes: l.boxes.map((x) => ({ name: x.name, kind: x.kind, text: x.text, x: x.x, y: x.y, inside: x.inside ? seen(x.inside) : 0 })).sort((a, c) => (a.name < c.name ? -1 : 1)), wires: l.wires.map((w) => ({ ...w, id: 0, from: n.get(w.from), to: n.get(w.to) })) }; };
+      const seen = (l) => { const n = new Map(l.boxes.map((x) => [x.id, x.name])); return { boxes: l.boxes.map((x) => ({ name: x.name, kind: x.kind, text: x.text, x: x.x, y: x.y, inside: x.inside ? seen(x.inside) : 0 })).sort((a, c) => (a.name < c.name ? -1 : 1)), wires: l.wires.map((w) => ({ name: w.name, text: w.text, flow: w.flow, offers: w.offers, from: n.get(w.from), to: n.get(w.to) })) }; };
       const link = await b.run("[...document.querySelectorAll('#panel a')].find((a)=>a.textContent==='Open the design as it is now').getAttribute('href')");
       await b.open({ design: link.replace("?design=", ""), fresh: false });
       const opened = async () => { for (let i = 0; i < 100 && !(await b.run("!!window.page?.design.opened").catch(() => false)); i++) await sleep(50); await sleep(150); };
       await opened();
-      check(`${on}: what it is for is shown, to read`, (await b.value("#about textarea")) === about && (await b.run("document.querySelector('#about textarea').readOnly")), await b.value("#about textarea"));
+      check(`${on}: what it is for is shown`, (await b.value("#about textarea")) === about, await b.value("#about textarea"));
       check(`${on}: it opens as it was drawn`, plain(seen(await b.top())) === plain(seen(drawn.top)), JSON.stringify([seen(await b.top()), seen(drawn.top)]));
-      await chat("use_design_tool", { design: saved.id, tool: "add_component", arguments: { id: "cmp:kettle", name: "kettle", description: "Boils the water.", level: "subsystem" } });
-      await chat("use_design_tool", { design: saved.id, tool: "create_edge", arguments: { edge_type: "CONTAINS", from_type: "Component", from_id: (await b.top()).boxes.find((x) => x.kind === "part").id, to_type: "Component", to_id: "cmp:kettle" } });
+      await chat("use_design_tool", { design: saved0.id, tool: "add_component", arguments: { id: "cmp:kettle", name: "kettle", description: "Boils the water.", level: "subsystem" } });
+      await chat("use_design_tool", { design: saved0.id, tool: "create_edge", arguments: { edge_type: "CONTAINS", from_type: "Component", from_id: (await b.top()).boxes.find((x) => x.kind === "part").id, to_type: "Component", to_id: "cmp:kettle" } });
       const history = async () => JSON.stringify([await words("ChangeEvent"), await words("Snapshot"), await words("Component")]), was = await b.top(), before = await history();
       await b.reload(); await opened();
       const whole = (t) => t.boxes.find((x) => x.kind === "part"), others = (t) => JSON.stringify(whole(t).inside.boxes.filter((x) => x.id !== "cmp:kettle"));
@@ -101,6 +102,38 @@ try {
       const left = await b.top(); await b.reload(); await opened();
       check(`${on}: a box moved is there when the design is opened again`, (await b.text("#kept")) === "" && plain(await b.top()) === plain(left), plain([await b.top(), left]) + await b.text("#kept"));
       check(`${on}: and moving it changed nothing in the design`, (await history()) === before);
+
+      /* Changed on the page. */
+      const saved = () => b.until("document.getElementById('save').textContent==='Save changes'&&document.getElementById('save').disabled"), says = () => b.text("#panel");
+      const fill = async (selector, text) => { await b.press(selector); await b.run("document.activeElement.select()"); await b.type(text); };
+      const within = async () => whole(await b.top()).inside, named = async (n) => (await within()).boxes.find((x) => x.name === n);
+      await b.into(whole(was).id); await b.button("Fit");
+      await b.click(await b.where("cmp:kettle")); await fill("#panel input", "water boiler"); await b.button("Add something it does"); await b.type("Boils 1 l in 3 min.");
+      await b.press("#palette button"); await b.type("tap"); await b.press("#panel textarea"); await b.type("So that nobody lifts it.");
+      await b.run("(()=>{const s=document.querySelector('#panel .row select');s.value='cmp:kettle'})()"); await b.button("Join"); await b.type("cold water"); await b.press("#panel textarea"); await b.type("1 l, 15 °C");
+      const t2 = performance.now(); await b.press("#save"); const ok = await saved();
+      console.log(`      five changes saved on ${on} in ${Math.round(performance.now() - t2)} ms, seen from the page`);
+      check(`${on}: what is changed on the page is saved`, ok && (await b.text("#kept")) === "Saved to flo2" && !!(await named("tap"))?.id.startsWith("cmp:"), (await says()) + (await b.text("#kept")));
+      const [parts2, does2, joins2] = await Promise.all(["Component", "Capability", "Interface"].map(words));
+      check(`${on}: and a chat reads it in the design`, parts2.some((x) => x.name === "water boiler") && parts2.some((x) => x.name === "tap" && x.purpose === "So that nobody lifts it.") && does2.some((x) => x.description === "Boils 1 l in 3 min.") && joins2.some((x) => x.name === "cold water" && x.description === "1 l, 15 °C"), JSON.stringify([parts2, does2, joins2]));
+      check(`${on}: which it is owed, in one entry`, JSON.stringify(await chat("use_design_tool", { design: saved0.id, tool: "loop_status", arguments: { budget_chars: 60000 } })).includes("fact:changed-on-flo2-io-") && JSON.stringify(await words("ChangeEvent")).split("changed this design on flo2.io's page").length === 2);
+      await b.click(await b.where("cmp:kettle")); await fill("#panel input", "urn");
+      await chat("use_design_tool", { design: saved0.id, tool: "add_component", arguments: { id: "cmp:kettle", name: "samovar" } });
+      await b.press("#save"); const asks = await b.until("/Changed elsewhere/.test(document.querySelector('#panel').textContent)");
+      check(`${on}: a name a chat changed meanwhile is asked about`, asks && /urn/.test(await says()) && /samovar/.test(await says()) && (await words("Component")).some((x) => x.name === "samovar"), await says());
+      await b.press("#panel [type=radio]"); await b.press("#save"); await saved();
+      check(`${on}: and theirs stands when they say so`, (await words("Component")).some((x) => x.name === "urn"), await says());
+      const full = await within(), grinder = full.boxes.find((x) => x.name === "grinder");
+      await chat("use_design_tool", { design: saved0.id, tool: "add_artifact", arguments: { id: "art:burr", name: "burr.step", location: "burr.step" } });
+      await chat("use_design_tool", { design: saved0.id, tool: "create_edge", arguments: { edge_type: "REALIZES", from_type: "Artifact", from_id: "art:burr", to_type: "Component", to_id: grinder.id } });
+      await b.click(await b.where(grinder.id)); await b.key("Delete"); await b.press("#save");
+      check(`${on}: a file kept for a box is told of before it is taken out`, (await b.until("/More goes with it/.test(document.querySelector('#panel').textContent)")) && /burr.step/.test(await says()), await says());
+      await b.button("Take it out and save"); await saved();
+      check(`${on}: a box is taken out, with its wire`, !(await named("grinder")) && !(await within()).wires.some((x) => x.name === "holds"), await says());
+      await b.press("#trail button"); await b.button("Put back"); await b.press("#save"); await saved();
+      const again = await within(), bare = (l) => plain({ boxes: [...l.boxes].sort((a, c) => (a.id < c.id ? -1 : 1)), wires: [...l.wires].sort((a, c) => (a.id < c.id ? -1 : 1)) });
+      check(`${on}: and put back as it was`, bare(again) === bare(full), bare(again) + bare(full));
+      await b.shot("8-end-to-end-" + on);
       if (LARGE) {
         /* Put in the store of a design saved from the page, whose id it keeps. */
         await b.open(); await b.type(`Large on ${on}`); await b.button("Save to flo2");
