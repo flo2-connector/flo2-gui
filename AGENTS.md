@@ -19,8 +19,9 @@ story's parts on the same page later, so nothing about designs goes in the drawi
 
 - `page/`: the page. Plain files, no build step. `drawing.js` is the only file that touches the library that draws, and knows
   nothing of designs. `designs.js` holds the names and rules of designs. `keep-in-browser.js` is the first place a drawing is
-  opened from and saved to; `docs/load-and-save.md` says what any such place must do. `flo2.js`
-  makes a drawing a design and opens a design again; it is the only file that talks to flo2.
+  opened from and saved to; `docs/load-and-save.md` says what any such place must do. `changes.js` tells what
+  a person changed in a design that is in flo2, and puts it onto the design as it is now. `flo2.js`
+  makes a drawing a design, opens a design again and saves its changes; it is the only file that talks to flo2.
 - **The drawing tells the page only what a person did, never what the program did itself.** Breaking this once made every field
   lose its focus after one letter.
 - **Write something's words again only when they are others.** Leaving a field runs the page's own code while the next thing is being

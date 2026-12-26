@@ -3,7 +3,7 @@
 
    How each of these is kept in a design: dec:how-a-drawing-is-kept-in-a-design in the flo2-gui design. */
 
-const newId = (kind) => kind + "-" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => n.toString(16).padStart(2, "0")).join("");
+export const newId = (kind) => kind + "-" + Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => n.toString(16).padStart(2, "0")).join("");
 
 export const KINDS = {
   part: { label: "Part", shape: "square", color: "#2f5d52", holds: true, asks: "What should it do?", says: "What it does" },
@@ -17,8 +17,10 @@ export const ABOUT = { asks: "What is this design for? (optional)", says: "What 
 /* The most a design takes (flo2's gateway, drawing-table.ts). */
 export const MOST = { name: 80, text: 10000 };
 
-/* In a new drawing, at the top stands one part, the whole system, with the people and outside systems it deals with around it. Its parts go inside. */
-export const kindsAt = (depth) => (depth ? ["part"] : ["person", "outside"]);
+/* At the top stands one part, the whole system, with the people and outside systems it deals with around it. Its parts go inside. Only a
+   design that has no such part, or several, takes another part there. */
+export const kindsAt = (depth, manyAtTop) => (depth ? ["part"] : manyAtTop ? ["part", "person", "outside"] : ["person", "outside"]);
+export const oneWhole = (drawing) => { const parts = drawing.top.boxes.filter((b) => b.kind === "part"); return parts.length === 1 ? parts[0] : undefined; };
 export const systemOf = (drawing) => drawing.top.boxes.find((b) => b.kind === "part");
 
 export const FLOWS = {
@@ -33,6 +35,15 @@ export const newBox = (kind, x, y) => ({
   id: newId("box"), kind, name: "", text: "", x: Math.round(x), y: Math.round(y),
   ...(KINDS[kind].holds ? { inside: { boxes: [], wires: [] } } : {}),
 });
+
+/* In a design that is in flo2 each text stands on its own: a part says what it is for and each thing it does, a wire what passes over it
+   and its details. `text` is then all of a part's in one, as the box shows it and as flo2 gives it. */
+export const inDesign = ({ text, ...x }) => (x.kind === "part" ? { ...x, text, purpose: "", does: [] } : x.kind ? { ...x, text } : { ...x, about: "", details: "" });
+export const newFunction = () => ({ id: newId("does"), words: "" });
+export function wordsOf({ purpose, does }) {
+  const said = does.map((f) => f.name ?? f.words).filter((t) => t.trim());
+  return !purpose && said.length === 1 ? said[0] : [purpose, said.map((t) => `- ${t}`).join("\n")].filter(Boolean).join("\n\n");
+}
 
 export const newDrawing = () => ({ id: newId("drawing"), top: { boxes: [newBox("part", 0, 0)], wires: [] } });
 /* The same drawing under a new id, so that flo2 takes it for another design. */

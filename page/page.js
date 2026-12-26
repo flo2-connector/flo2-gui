@@ -1,8 +1,9 @@
 /* The page: the drawing on the left, its details on the right, undo, and keeping it. Names and rules come from designs.js. */
 import { createDrawing } from "./drawing.js";
-import { KINDS, ABOUT, FLOWS, UNSAID, MOST, kindsAt, systemOf, newDrawing, asAnother, isUntouched, newBox, newWire, nameOf as named, wireName, whyNotJoin, mayOffer } from "./designs.js";
-import { inBrowser } from "./keep-in-browser.js";
-import { saveToFlo2, pressedBeforeSignIn, designInFlo2, myDesigns, signIn } from "./flo2.js";
+import { KINDS, ABOUT, FLOWS, UNSAID, MOST, newId, kindsAt, systemOf, oneWhole, newDrawing, asAnother, isUntouched, newBox, newWire, inDesign, newFunction, nameOf as named, wireName, whyNotJoin, mayOffer } from "./designs.js";
+import { changesBetween, howMany, putOnto, renamed, takeOut, setText, textIn, holdersOf, isIn, inWords, rootOf, wayOf } from "./changes.js";
+import { inBrowser, draftOf } from "./keep-in-browser.js";
+import { saveToFlo2, pressedBeforeSignIn, designInFlo2, myDesigns, signIn, whoIsIt } from "./flo2.js";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.flat().filter((k) => k != null)); return n; };
@@ -16,11 +17,17 @@ const place = wanted ? designInFlo2(wanted) : inBrowser;
 const nothing = { id: "", top: { boxes: [], wires: [] } }; // until a design is there, and on a phone when there is no drawing
 let design = viewOnly || wanted ? nothing : newDrawing();
 let sending = false;
-/* On a phone, while it is being saved, and once it is: from then on the design in flo2 is the one that is changed. A design opened from
-   there is changed in a chat; here its boxes can be moved. */
-const locked = () => viewOnly || sending || !!wanted || !!design.saved;
-const mayMove = () => (wanted ? !viewOnly && !!design.opened?.mayMove : !locked());
-const system = () => (wanted ? undefined : systemOf(design)); // the one box of a new drawing that stays
+/* On a phone, while it is being saved, and a new drawing once it is a design: from then on that design is the one that is changed. */
+const locked = () => viewOnly || sending || (wanted ? !design.opened?.mayChange : !!design.saved);
+const system = () => (wanted ? base && oneWhole(base) && design.top.boxes.find((b) => b.id === oneWhole(base).id) : systemOf(design)); // the one box that stays
+
+/* A design in flo2 is changed here first, and flo2 has it all when the person says so. `base` is the design as flo2 has it, as far as is
+   known, and what is not saved yet is the difference. `sent` is a save nobody knows the end of: { save, shown }, shown being the design
+   as it was then. It is sent again as it was, before anything changed since. `asking` is what was changed elsewhere meanwhile, until the
+   person has said which stands. A visit is this page from its opening to its closing, with what it left unsaved the last time. */
+let base = null, visit = newId("visit"), sent = null, asking = null, keptAs = "";
+const unsaved = () => (base ? howMany(changesBetween(base, design)) : 0);
+const waits = () => !!(sent || asking || unsaved());
 const nameOf = (box) => (box === system() && !box.name.trim() ? "The whole system" : named(box));
 let path = []; // the ids of the boxes looked into, outermost first
 const boxesOnPath = () => { let l = design.top; return path.map((id) => { const b = l.boxes.find((x) => x.id === id); l = b.inside; return b; }); };
@@ -38,13 +45,39 @@ const MOST_UNDO = 200;
 
 /* Every letter is kept as it is typed, so closing the tab loses nothing. Saves are made one after another. */
 let saving = Promise.resolve();
-function keep() {
+function keep() { if (wanted) keepChanges(); else keepPlace(); }
+function keepPlace() {
   const now = structuredClone(design);
   saving = saving.then(() => place.save(now, kept)).then(
     () => { kept = now; tellKept(); }, // only what was kept is what the next save is told apart from
-    (e) => { $("kept").textContent = "Not kept: " + (e.name === "QuotaExceededError" ? "this browser has no room left for it." : e.message); $("kept").className = "bad"; });
+    notKept);
 }
-function tellKept() { $("kept").textContent = wanted ? "Places kept in flo2" : design.saved ? "Saved to flo2" : "Kept in this browser"; $("kept").className = ""; }
+function tellKept() {
+  const n = unsaved();
+  $("kept").textContent = !wanted ? (design.saved ? "Saved to flo2" : "Kept in this browser") : sent && !sending ? "Your last save may not be complete" : n ? `${n} ${n === 1 ? "change" : "changes"} not saved to flo2 yet` : keptAs;
+  $("kept").className = "";
+}
+/* What is not in flo2 yet stays in this browser until it is. */
+const draft = () => draftOf(wanted, whoIsIt());
+function keepChanges() {
+  try {
+    const all = base && changesBetween(base, design);
+    if (asking) all.words.push(...asking.filter((c) => !c.gone).map(({ id, field, was, yours }) => ({ id, field, was: was ?? "", now: yours })));
+    draft().write(sent ? { visit, base, sent, design } : waits() ? { visit, changes: all } : null);
+    tellKept();
+  } catch (e) { notKept(e); }
+}
+const notKept = (e) => { $("kept").textContent = "Not kept: " + (e.name === "QuotaExceededError" ? "this browser has no room left for it." : e.message); $("kept").className = "bad"; };
+/* Boxes were moved: their places are no change to the design, and flo2 has them at once. */
+function moved() {
+  if (wanted) {
+    const at = new Map(); (function each(l) { for (const b of l.boxes) { at.set(b.id, b); if (b.inside) each(b.inside); } })(design.top);
+    (function each(l) { for (const b of l.boxes) { const now = at.get(b.id); if (now) { b.x = now.x; b.y = now.y; } if (b.inside) each(b.inside); } })(base.top);
+    keptAs = "Places kept in flo2";
+    keepPlace();
+  }
+  changed();
+}
 /* One step for undo. A run of typing is one step: this is called when the field is left. */
 function step() {
   const now = JSON.stringify(design);
@@ -60,9 +93,16 @@ function travel(back) {
   const [from, to] = back ? [past, future] : [future, past];
   if (!from.length) return;
   to.push(last); last = from.pop();
+  const was = whereAll(design);
   design = JSON.parse(last);
-  keep();
+  if (wanted && whereAll(design, was) !== whereAll(design)) moved(); else keep();
   go({ keepView: true });
+}
+/* Where its boxes sit, as one text; with `was`, the places those have there. */
+function whereAll(drawing, was) {
+  const old = was && new Map(JSON.parse(was)), at = [];
+  (function each(l) { for (const b of l.boxes) { at.push([b.id, old?.get(b.id) ?? [b.x, b.y]]); if (b.inside) each(b.inside); } })(drawing.top);
+  return JSON.stringify(at);
 }
 /* Only when the words are others: Safari sends no click for a button whose words are written again, even the same, while it is being
    pressed, and leaving a field to press one comes here. */
@@ -70,31 +110,32 @@ function words(id, text) { if ($(id).textContent !== text) $(id).textContent = t
 function buttons() {
   $("undo").disabled = sending || !past.length; $("redo").disabled = sending || !future.length;
   $("fit").disabled = !level().boxes.length;
-  $("arrange").disabled = !mayMove() || !level().boxes.length;
+  $("arrange").disabled = locked() || !level().boxes.length;
   $("clear").disabled = sending || !design.top.boxes.length || isUntouched(design);
   words("clear", design.saved ? "Start another" : "Start over");
-  $("save").disabled = locked();
-  words("save", sending ? "Saving…" : design.saved ? "Saved" : "Save to flo2");
-  $("empty").textContent = level().boxes.length ? "" : wanted ? emptyWords() : viewOnly ? "There is no drawing here yet.\nDraw one on a computer; a phone can show it but not change it."
+  $("save").disabled = locked() || (!!wanted && !waits());
+  words("save", sending ? "Saving…" : wanted ? "Save changes" : design.saved ? "Saved" : "Save to flo2");
+  $("empty").textContent = level().boxes.length ? "" : wanted && !design.opened ? "" : wanted && !path.length ? "This design has no parts yet, so there is nothing to draw." : viewOnly && !wanted ? "There is no drawing here yet.\nDraw one on a computer; a phone can show it but not change it."
     : `Nothing inside "${nameOf(boxesOnPath().at(-1))}" yet.${locked() ? "" : "\nDouble-click anywhere to add a part."}`;
 }
-
-const emptyWords = () => (path.length ? `Nothing inside "${nameOf(boxesOnPath().at(-1))}".` : design.opened ? "This design has no parts yet, so there is nothing to draw.\nA chat about it can add them." : "");
 
 /* ---- the drawing ---- */
 const drawing = createDrawing($("canvas"), {
   kinds: KINDS, nameOf, wireName, viewOnly,
-  onMoved: changed,
+  onMoved: moved,
   onPick: panel,
   onOpen: lookInside,
-  onBlank: (x, y) => (path.length ? add("part", x - 115, y) : say("Parts go inside the whole system: double-click its box to look inside.")),
+  onBlank: (x, y) => (path.length || manyAtTop() ? add("part", x - 115, y) : say("Parts go inside the whole system: double-click its box to look inside.")),
   onDelete: remove,
   onJoin: join,
 });
 
+/* The design has no one box that is the whole system, so a part can stand at the top. */
+const manyAtTop = () => !!base && !oneWhole(base);
+const asHere = (thing) => (wanted ? inDesign(thing) : thing);
 function add(kind, x, y) {
   if (locked()) return;
-  const box = newBox(kind, ...(x === undefined ? drawing.freePlace() : [x, y]));
+  const box = asHere(newBox(kind, ...(x === undefined ? drawing.freePlace() : [x, y])));
   level().boxes.push(box);
   drawing.show(); changed(); pick({ boxes: [box.id] }, true);
 }
@@ -102,19 +143,15 @@ function join(fromId, toId) {
   if (locked()) return;
   const from = boxOf(fromId), to = boxOf(toId), why = whyNotJoin(from, to);
   if (why) { say(why); return; }
-  const wire = newWire(from, to);
+  const wire = asHere(newWire(from, to));
   level().wires.push(wire);
   drawing.show(); changed(); pick({ wire: wire.id }, true);
 }
 function remove() {
-  const gone = drawing.picked, l = level();
+  const gone = drawing.picked;
   if (!gone || locked()) return;
-  if (gone.boxes && gone.boxes.some((id) => boxOf(id) === system())) { say('This box is the whole system, so it stays. "Start over" empties the page.'); return; }
-  if (gone.wire) l.wires = l.wires.filter((w) => w.id !== gone.wire);
-  else {
-    l.boxes = l.boxes.filter((b) => !gone.boxes.includes(b.id));
-    l.wires = l.wires.filter((w) => !gone.boxes.includes(w.from) && !gone.boxes.includes(w.to));
-  }
+  if (gone.boxes && gone.boxes.some((id) => boxOf(id) === system())) { say("This box is the whole system, so it stays." + (wanted ? "" : ' "Start over" empties the page.')); return; }
+  for (const id of gone.boxes ?? [gone.wire]) takeOut(design, id);
   drawing.show(); changed(); pick(null); drawing.focus();
 }
 function lookInside(id) {
@@ -131,7 +168,7 @@ function pick(what, type) {
 function go(how) {
   let l = design.top;
   path = path.slice(0, path.findIndex((id) => { const b = l.boxes.find((x) => x.id === id); l = b && b.inside; return !l; }) >>> 0);
-  drawing.allow({ change: !locked(), move: mayMove() });
+  drawing.allow({ change: !locked(), move: !locked() });
   drawing.open(level(), how);
   $("message").textContent = "";
   trail(); about(); palette(); buttons(); panel(null);
@@ -149,14 +186,15 @@ const purpose = $("about").querySelector("textarea");
 purpose.oninput = () => { design.about = purpose.value || undefined; keep(); buttons(); };
 purpose.onchange = step;
 function about() {
-  const now = design.about ?? "", isDesign = !!wanted || !!design.saved;
-  $("about").hidden = !now && (viewOnly || isDesign);
-  $("about").querySelector("span").textContent = isDesign || viewOnly ? ABOUT.says : ABOUT.asks;
+  const now = design.about ?? "", asks = sending || !locked();
+  $("about").hidden = !now && (!asks || (!!wanted && !design.opened));
+  $("about").querySelector("span").textContent = asks && !wanted ? ABOUT.asks : ABOUT.says;
   purpose.readOnly = locked(); purpose.maxLength = Math.max(MOST.text, now.length);
   if (purpose.value !== now) purpose.value = now;
 }
 function palette() {
-  $("palette").replaceChildren(el("h2", { textContent: "Add" }), ...kindsAt(path.length).map((id) => {
+  if (wanted) $("palette").hidden = viewOnly || !design.opened?.mayChange;
+  $("palette").replaceChildren(el("h2", { textContent: "Add" }), ...kindsAt(path.length, manyAtTop()).map((id) => {
     const b = button(KINDS[id].label, () => add(id), { disabled: locked() });
     b.style.setProperty("--kind", KINDS[id].color);
     return b;
@@ -164,8 +202,8 @@ function palette() {
 }
 
 /* ---- the details ---- */
-function field(label, tag, of, key, after) {
-  const input = el(tag, { value: of[key], readOnly: locked(), maxLength: Math.max(MOST[key], of[key].length) });
+function field(label, tag, of, key, after, more) {
+  const input = el(tag, { value: of[key], readOnly: locked(), maxLength: Math.max(MOST[key] ?? MOST.text, of[key].length), ...more });
   input.oninput = () => { of[key] = input.value; after(); keep(); buttons(); };
   input.onchange = step;
   return el("label", {}, label, input);
@@ -187,25 +225,64 @@ function panel(what) {
 function overview(l) {
   return [
     design.saved ? saved(design.saved) : el("h2", { textContent: design.opened && !path.length ? design.opened.name : "Details" }),
-    el("p", { className: "quiet", textContent: wanted && !viewOnly ? (!design.opened ? "" : "Pick a box or a wire to read it. Double-click a part to look inside. " + (mayMove() ? "Drag a box to move it: everyone who opens this design finds it there. " : "It is shared with you to view, so its boxes stay where they are. ") + "What it says is changed in a chat.") : viewOnly ? "Tap a box or a wire to read it. Tap a part twice to look inside."
+    design.opened ? notSavedYet() : null,
+    el("p", { className: "quiet", textContent: wanted && !viewOnly ? (!design.opened ? "" : locked() && !sending ? "Pick a box or a wire to read it. Double-click a part to look inside. It is shared with you to view, so it can't be changed here."
+        : "Pick a box or a wire to change it. Drag from a ＋ to another box to join them. Double-click a part to look inside" + (path.length ? ", or an empty place to add one." : ".") + " What you change goes into the design when you save. Where the boxes sit is kept by itself.") : viewOnly ? "Tap a box or a wire to read it. Tap a part twice to look inside."
       : design.saved ? "Pick a box or a wire to read it. Double-click a part to look inside."
       : !path.length ? "This is your whole system, and what is around it. Double-click its box to draw the parts inside. Add the people and outside systems it deals with here, and drag from a ＋ to another box to join them."
       : l.boxes.length ? "Pick a box or a wire. Drag from a ＋ to another box to join them. Double-click a part to look inside, or an empty place to add one." : "What you draw is listed here." }),
+    design.opened && !path.length ? [waiting(), takenOut()] : null,
     l.boxes.length ? [el("h3", { textContent: "Boxes" }), list(l.boxes.map(toBox))] : null,
     l.wires.length ? [el("h3", { textContent: "Interfaces" }), list(l.wires.map(toWire))] : null,
     !path.length && design.opened?.notDrawn.length ? el("details", {}, el("summary", { textContent: `In the design and not drawn: ${design.opened.notDrawn.length}` }), el("ul", {}, design.opened.notDrawn.map((t) => el("li", { textContent: t })))) : null,
-  ].flat();
+  ].flat(2);
 }
+/* What is not in flo2 yet, and the way back from it. */
+function notSavedYet() {
+  if (!waits() || locked()) return null;
+  const said = inWords(base, design);
+  return [
+    el("h3", { textContent: "Not saved yet" }),
+    sent ? el("p", { textContent: "flo2 did not say how your last save ended. Save again to finish it: nothing is saved twice." }) : null,
+    asking ? el("p", { textContent: "Something you changed was changed elsewhere too." }) : null,
+    el("ul", { className: "said-so" }, said.map((t) => el("li", { textContent: t }))),
+    el("div", { className: "actions" }, button("Save changes", () => saveChanges()), sent ? null : button("Drop these changes", drop)),
+  ];
+}
+/* A step like any other, so undo brings them back. */
+function drop() {
+  asking = null; design = structuredClone(base); changed(); go({ keepView: true });
+  say("Dropped. Undo brings your changes back, until you close this page.");
+}
+/* What was changed on this page waits in the design for a chat, whoever changed it. */
+function waiting() {
+  if (!design.opened.waiting) return null;
+  return [
+    el("h3", { textContent: "Waiting for a chat" }),
+    el("p", { className: "quiet", textContent: "What was changed on this page is in the design. Its needs, files and checks may not fit it yet. To bring them into line, say this in a chat that has flo2 connected:" }),
+    toSay(`Open my flo2 design "${design.opened.name}" and take up what was changed on flo2.io.`),
+  ];
+}
+/* Taken out here, by anyone: it stays in the design's history and can come back. */
+function takenOut() {
+  const out = design.opened.takenOut;
+  if (!out.length) return null;
+  const back = (id, yes) => { design.back = [...(design.back ?? []).filter((x) => x !== id), ...(yes ? [id] : [])]; if (!design.back.length) delete design.back; changed(); panel(null); };
+  return [el("h3", { textContent: "Taken out on this page" }), el("ul", { className: "said-so" }, out.map((t) => el("li", {},
+    `"${t.name}"${t.with.length ? ` with ${t.with.map((n) => `"${n}"`).join(", ")}` : ""} `,
+    locked() ? null : design.back?.includes(t.id) ? el("span", { className: "quiet" }, "comes back when you save. ", button("Leave it out", () => back(t.id, false))) : button("Put back", () => back(t.id, true)))))];
+}
+const toSay = (ask) => [el("p", { className: "said", textContent: ask }),
+  el("div", { className: "actions" }, button("Copy", (e) => navigator.clipboard.writeText(ask).then(() => (e.target.textContent = "Copied"), () => say("This browser did not allow copying. Select the words instead."))))];
 /* What a person does next with a design that began as a drawing. */
 function saved({ name, id }) {
   const ask = `Open my flo2 design "${name}". I drew it on flo2.io. Read it back to me, then ask me what it still needs.`;
   return [
     el("h2", { textContent: `Saved as "${name}"` }),
     el("p", {}, "It is a new design of yours in flo2, with every box, wire and word. To go on, say this in a chat that has flo2 connected:"),
-    el("p", { className: "said", textContent: ask }),
-    el("div", { className: "actions" }, button("Copy", (e) => navigator.clipboard.writeText(ask).then(() => (e.target.textContent = "Copied"), () => say("This browser did not allow copying. Select the words instead.")))),
+    ...toSay(ask),
     el("p", { className: "quiet" }, el("a", { href: "/account/", textContent: "Your designs" }), " lists it. ", el("a", { href: "/connect/", textContent: "Connect a chat" }), " if you have not yet."),
-    el("p", { className: "quiet", textContent: "This picture stays as it was saved. From here the design is changed in the chat." }),
+    el("p", { className: "quiet", textContent: "This picture stays as it was saved. The design itself is changed in a chat, or here once you open it:" }),
     el("p", {}, el("a", { href: `?design=${encodeURIComponent(id)}`, textContent: "Open the design as it is now" })),
   ];
 }
@@ -219,28 +296,51 @@ function boxPanel(b, l) {
   const wires = mine.map((w) => [w, toWire(w)]), renamed = () => { drawing.redress([b.id]); for (const [w, shown] of wires) shown.textContent = wireWords(w); };
   return [
     el("h2", { textContent: whole ? "The whole system" : kind.label }),
-    field(whole ? "Name, also the design's" : "Name", "input", b, "name", renamed),
-    field(wanted ? kind.says : kind.asks, "textarea", b, "text", () => drawing.redress([b.id])),
+    field(whole && !wanted ? "Name, also the design's" : "Name", "input", b, "name", renamed),
+    whole && wanted && !locked() ? el("p", { className: "quiet", textContent: `This is the name of the box. In your list of designs it stays "${design.opened.name}".` }) : null,
+    b.does ? does(b) : field(wanted ? kind.says : kind.asks, "textarea", b, "text", () => drawing.redress([b.id])),
     el("div", { className: "actions" }, kind.holds ? button("Look inside", () => lookInside(b.id)) : null, locked() || whole ? null : button("Delete", remove)),
     mine.length ? [el("h3", { textContent: "Interfaces" }), list(wires.map(([, shown]) => shown))] : null,
     locked() || !others.length ? null : el("div", { className: "row" }, el("label", {}, "Join to", target), button("Join", () => join(b.id, target.value))),
   ].flat();
 }
+/* What a part of a design is for, and each thing it does, each to be changed on its own. */
+function does(b) {
+  const here = (id, key, value) => { setText(design, id, key, value); drawing.redress([b, ...holdersOf(design, id)].map((x) => x.id).filter(boxOf)); };
+  const one = (f) => {
+    const others = holdersOf(design, f.id).filter((x) => x !== b).map((x) => `"${nameOf(x)}"`);
+    return el("div", { className: "one" },
+      f.name === undefined ? null : field("Name", "input", f, "name", () => here(f.id, "name", f.name)),
+      field(f.name === undefined ? "It does this" : "In more words", "textarea", f, "words", () => here(f.id, "words", f.words), { rows: 2 }),
+      others.length ? el("p", { className: "quiet", textContent: `${others.join(" and ")} ${others.length > 1 ? "do" : "does"} this too. A change here is a change there.` }) : null,
+      locked() ? null : button("Take this out", () => { takeOut(design, f.id); drawing.show(); changed(); pick({ boxes: [b.id] }); }));
+  };
+  return [
+    locked() && !b.purpose ? null : field("What it is for, in short", "textarea", b, "purpose", () => here(b.id, "purpose", b.purpose), { rows: 2 }),
+    b.does.length || !locked() ? el("h3", { textContent: "What it does" }) : null,
+    ...b.does.map(one),
+    locked() ? null : button(b.does.length ? "Add another thing it does" : "Add something it does", () => {
+      b.does.push(newFunction()); changed(); pick({ boxes: [b.id] });
+      [...$("panel").querySelectorAll(".one textarea")].at(-1).focus();
+    }),
+  ];
+}
 function wirePanel(w) {
   const from = boxOf(w.from), to = boxOf(w.to), a = nameOf(from), b = nameOf(to);
-  const set = (key) => (value) => { w[key] = value; drawing.show(); changed(); };
-  const free = mayOffer(from) && mayOffer(to);
+  const set = (key) => (value) => { w[key] = value; setText(design, rootOf(w.id), "way", wayOf(w)); drawing.show(); changed(); };
+  const settled = !!base && isIn(base, w.id), free = mayOffer(from) && mayOffer(to) && !settled;
+  const text = (label, key, more) => field(label, "textarea", w, key, () => setText(design, rootOf(w.id), key, w[key]), more);
   return [
     el("h2", { textContent: "Interface" }),
     el("p", {}, `Between ${a} and ${b}`),
-    field("Name", "input", w, "name", () => drawing.redress([w.from, w.to])),
+    field("Name", "input", w, "name", () => { setText(design, rootOf(w.id), "name", w.name); drawing.redress([w.from, w.to]); }),
     w.ends ? el("p", { className: "quiet", textContent: `Offered by ${w.ends.offered.join(", ")}. Used by ${w.ends.used.join(", ")}.` }) : null,
-    field(wanted ? "What it does" : "What should it do?", "textarea", w, "text", () => {}),
+    wanted ? [text("What passes over it", "about", { rows: 2 }), text("Details", "details")] : field("What should it do?", "textarea", w, "text", () => {}),
     choice("Which way do things flow?", [...Object.entries(FLOWS).map(([v, words]) => [v, words(a, b)]), ...(w.flow === "unsaid" ? [["unsaid", UNSAID]] : [])], w.flow, set("flow")),
     choice("Which side offers it?", [["from", a], ["to", b]].filter((o) => free || o[0] === w.offers), w.offers, set("offers"), free ? {} : { disabled: true }),
-    free || wanted ? null : el("p", { className: "quiet", textContent: "Only a part can offer an interface." }),
+    locked() || free ? null : el("p", { className: "quiet", textContent: settled ? "Which side offers it was settled when it was made. To turn it round, delete it and join the two again." : "Only a part can offer an interface." }),
     locked() ? null : el("div", { className: "actions" }, button("Delete", remove)),
-  ];
+  ].flat();
 }
 
 /* ---- saving it to flo2 ---- */
@@ -265,8 +365,105 @@ async function save(how) {
   $("panel").prepend(el("h2", { textContent: "Not saved" }), el("p", { textContent: why }),
     el("div", { className: "actions" }, button("Make this another design", () => { design = asAnother(design); changed(); nameIt("Give it another name, then save."); })));
 }
+/* ---- saving what was changed in a design that is there ---- */
+async function saveChanges(confirmed) {
+  if (locked()) return;
+  step();
+  if (!waits()) return;
+  if (asking) { if (asking.every((c) => c.gone || c.mine !== undefined)) settle(); else ask(); return; }
+  const empty = emptied(design);
+  if (empty) { path = empty.path; go(); pick({ boxes: [empty.box.id] }); say(`Say what "${nameOf(empty.box)}" does, or take that line out.`, { stay: true }); return; }
+  sent ??= { save: newId("save"), shown: structuredClone(design) };
+  sending = true;
+  keepChanges(); // if this page is closed before flo2 answers, the next one knows
+  go({ keepView: true });
+  let out, trouble_;
+  try {
+    await saving; // the places moved just before
+    out = await place.change({ visit, save: sent.save, ...changesBetween(base, sent.shown), ...(confirmed ? { confirmed } : {}) });
+    if (out.written) out = { ...out, drawing: (await place.open()).drawing }; // all but the clashes is in the design
+  } catch (e) { trouble_ = e; }
+  sending = false;
+  if (trouble_) {
+    if (!trouble_.unknown && !out) sent = null; // flo2 said no, and nothing was written
+    keepChanges(); go({ keepView: true });
+    $("panel").prepend(el("h2", { textContent: trouble_.unknown || out ? "Not known to be saved" : "Not saved" }), ...trouble(trouble_));
+    return;
+  }
+  if (!out.drawing) {
+    const { shown } = sent;
+    sent = null;
+    keepChanges(); go({ keepView: true });
+    if (out.behind) confirmIt(out); else clashed(out.clashes, out.made, shown);
+    return;
+  }
+  /* In the design. What was changed while nobody knew, is put onto the design as it is now. */
+  const later = renamed(changesBetween(sent.shown, design), out.made);
+  sent = null; path = path.map((id) => out.made[id] ?? id);
+  take(out.drawing, { keepView: true, later, places: whereNow(design, out.made) });
+  keptAs = "Saved to flo2"; keepChanges();
+  if (out.clashes) clashed([...out.clashes, ...(asking ?? [])]);
+  else if (asking) ask();
+  else if (waits()) saveChanges();
+}
+/* Where each box was, under the ids flo2 gave: a box nobody placed stays where the page had put it. */
+const whereNow = (drawing, made) => new Map(JSON.parse(whereAll(drawing)).map(([id, at]) => [made[id] ?? id, at]));
+/* A thing a part did that was there and is now empty: flo2 keeps no such thing. */
+function emptied(drawing) {
+  const known = new Set(); (function each(l) { for (const b of l.boxes) { for (const f of b.does ?? []) known.add(f.id); if (b.inside) each(b.inside); } })(base.top);
+  return (function find(l, path) {
+    for (const box of l.boxes) {
+      if (box.does?.some((f) => known.has(f.id) && (!f.words.trim() || f.name === "") && !same(f))) return { box, path };
+      const inner = box.inside && find(box.inside, [...path, box.id]);
+      if (inner) return inner;
+    }
+  })(drawing.top, []);
+}
+const same = (f) => !changesBetween(base, design).words.some((w) => w.id === f.id);
+function confirmIt({ behind, confirm }) {
+  $("panel").replaceChildren(el("h2", { textContent: "More goes with it" }), el("p", { textContent: "Nothing is saved yet. What you took out has more to it than the picture shows:" }),
+    el("ul", { className: "said-so" }, behind.map((t) => el("li", { textContent: t }))),
+    el("p", { className: "quiet", textContent: "It all stays in the design's history, and you can put it back here." }),
+    el("div", { className: "actions" }, button("Take it out and save", () => saveChanges(confirm)), button("Go back", () => panel(null))));
+}
+/* Changed elsewhere: from here on `base` says what is there now, and the person says which of the two stands. A thing this page made in a
+   save that was cut off, and somebody changed since, is known to flo2 by another id: that save is finished with their words, and the
+   person's, where they stand, follow. */
+function clashed(clashes, made = {}, shown) {
+  const ours = Object.fromEntries(Object.entries(made).map(([page, id]) => [id, page]));
+  const added = shown && new Set(Object.values(changesBetween(base, shown).add).flat().map((x) => x.id));
+  asking = clashes.map((c) => {
+    const page = added?.has(ours[c.id]) ? ours[c.id] : undefined, id = page ?? c.id;
+    if (c.gone) { for (const d of [base, design]) takeOut(d, id); return { ...c, id }; }
+    const yours = shown ? textIn(design, id, c.field) ?? c.yours : c.yours; // they may have gone on typing since that save
+    if (page) sent ??= { save: newId("save"), shown };
+    for (const d of page ? [sent.shown, design] : [base, design]) setText(d, id, c.field, c.now);
+    return { ...c, id, yours };
+  });
+  past.length = future.length = 0; last = JSON.stringify(design); // undo would lead back to what is no longer there
+  keepChanges(); go({ keepView: true }); ask();
+}
+const FIELD = { name: "Name", purpose: "What it is for", words: "Words", about: "What passes over it", details: "Details", way: "Direction" };
+const WAY = { from: "From the side that offers it", to: "To the side that offers it", both: "Both ways", unsaid: UNSAID };
+function ask() {
+  const open = () => asking.some((c) => !c.gone && c.mine === undefined), go_on = button("Save changes", settle, { disabled: open() });
+  const shown = (c, t) => (c.field === "way" ? WAY[t] : t.trim() ? t : "(nothing)");
+  const which = (c, mine, label, t) => el("label", { className: "stands" }, el("input", { type: "radio", name: `clash-${asking.indexOf(c)}`, checked: c.mine === mine, onchange: () => { c.mine = mine; go_on.disabled = open(); } }), label, el("p", { className: "said", textContent: shown(c, t) }));
+  $("panel").replaceChildren(el("h2", { textContent: "Changed elsewhere meanwhile" }),
+    el("p", { textContent: "Somebody, or a chat, changed the same thing since you opened this design. Say which stands." }),
+    ...asking.map((c) => (c.gone
+      ? el("div", { className: "one" }, el("p", {}, c.name ? `"${c.name}" was taken out of the design. What you changed in it can't be saved.` : "Something you changed was taken out of the design."), c.yours ? [el("p", { className: "quiet", textContent: "You had written:" }), el("p", { className: "said", textContent: c.yours })] : "")
+      : el("div", { className: "one" }, el("h3", { textContent: c.id === "design" ? ABOUT.says : `${FIELD[c.field]} of "${c.name}"` }), which(c, true, "Yours", c.yours), which(c, false, "In the design now", c.now)))).flat(),
+    el("div", { className: "actions" }, go_on));
+}
+function settle() {
+  for (const c of asking) if (c.mine) setText(design, c.id, c.field, c.yours);
+  asking = null; step(); keepChanges(); go({ keepView: true });
+  saveChanges();
+}
+
 function nameIt(words) { path = []; go(); pick({ boxes: [systemOf(design).id] }, true); say(words); }
-$("save").onclick = () => save();
+$("save").onclick = () => (wanted ? saveChanges() : save());
 addEventListener("pageshow", (e) => { if (e.persisted && sending) location.reload(); }); // back from signing in by the Back button
 
 /* ---- the person's designs ---- */
@@ -286,7 +483,7 @@ async function choose() {
 $("open").onclick = choose;
 
 /* ---- the buttons ---- */
-if (wanted) for (const id of ["palette", "clear", "save"]) $(id).hidden = true;
+if (wanted) for (const id of ["palette", "clear"]) $(id).hidden = true;
 if (viewOnly) for (const id of ["palette", "undo", "redo", "arrange", "clear", "save"]) $(id).hidden = true;
 $("undo").onclick = () => travel(true);
 $("redo").onclick = () => travel(false);
@@ -305,11 +502,36 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ---- start ---- */
-function take(next) { design = next; kept = structuredClone(next); drawing.place(design.top); last = JSON.stringify(next); past.length = future.length = 0; go(); }
+/* `places`: where boxes that come without one had been put. `later`: changes to put onto it, and `asking` is then what they clash with. */
+function take(next, { keepView, later, places } = {}) {
+  design = next; kept = structuredClone(next);
+  if (places) (function each(l) { for (const b of l.boxes) { if (b.x === undefined && places.has(b.id)) [b.x, b.y] = places.get(b.id); if (b.inside) each(b.inside); } })(design.top);
+  drawing.place(design.top);
+  asking = null;
+  if (wanted) {
+    base = structuredClone(design);
+    const clashes = later ? putOnto(design, later) : [];
+    if (clashes.length) asking = clashes;
+  }
+  last = JSON.stringify(design); past.length = future.length = 0;
+  if (wanted && design.opened) $("save").hidden = viewOnly || !design.opened.mayChange;
+  go({ keepView });
+}
+/* What was not saved when this design was last open here. */
+function takeUp() {
+  const left = locked() ? null : draft().read();
+  if (!left) return;
+  visit = left.visit;
+  if (left.sent) { ({ base, sent, design } = left); last = JSON.stringify(design); }
+  else take(design, { later: left.changes });
+  keepChanges(); go();
+  if (asking) ask(); else if (waits()) say("What you had not saved is here again.");
+}
 let failed = null;
 if (wanted) { go(); $("empty").textContent = "Opening the design…"; }
 const left = await place.open().catch((e) => { failed = e; return null; });
 take(left ? left.drawing : design);
+if (wanted && left) takeUp();
 if (wanted) { if (left) document.title = `${design.opened.name} · flo2`; else $("panel").replaceChildren(el("h2", { textContent: "Not opened" }), ...trouble(failed)); }
 else if (left) tellKept();
 else if (!viewOnly) pick({ boxes: [systemOf(design).id] }, true);

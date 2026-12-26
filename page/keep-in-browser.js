@@ -1,6 +1,15 @@
 /* Keeps the drawing in this browser until it is saved to flo2. One of the places a drawing can be opened from and saved to; what
    any such place must do is in docs/load-and-save.md. */
 import { fromFirstFormat } from "./designs.js";
+/* Changes to a design in flo2 that are not saved there yet, one for each design and person. What is kept is the page's to say. */
+export function draftOf(design, person) {
+  const key = `flo2-changes:${person}:${design}`;
+  return {
+    read() { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } },
+    write(draft) { if (draft) localStorage.setItem(key, JSON.stringify(draft)); else localStorage.removeItem(key); },
+  };
+}
+
 const KEY = "flo2-drawing", ASIDE = "flo2-drawing-before", UNREADABLE = "flo2-drawing-unreadable", FORMAT = 2;
 
 function read(text) {
