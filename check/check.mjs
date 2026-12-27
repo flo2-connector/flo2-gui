@@ -79,6 +79,31 @@ function editing(b) {
 }
 const plain = (x) => JSON.stringify(x);
 
+/* A flo2 with a hub, three of its designs and the lists to open from. */
+function hubFlo2() {
+  const at = (id, name, text, more = {}) => ({ id, kind: "design", design: id, name, text, ...more }), itself = (id, name) => ({ id: "itself:" + id, kind: "itself", design: id, name, text: "" });
+  const mill = at("mill", "Mill", "Grinds.", { inside: { boxes: [itself("mill", "Mill"), at("gear", "Gear", "Turns.")], wires: [] } });
+  const town = at("town", "Town", "For the town.", { inside: { boxes: [itself("town", "Town"), mill, at("bakery", "Bakery", "", { unread: true }), at("grain", "Grain", "Is ground.", { kind: "used" })],
+    wires: [{ id: "mill>grain", from: "mill", to: "grain", uses: [{ by: "Gear", of: "Grain" }] }, { id: "bakery>grain", from: "bakery", to: "grain", uses: [{ by: "Bakery", of: "Grain" }] }] } });
+  const hub = (name, id, boxes, more) => ({ hub: { name, id }, own_design: { id: "notes", name: "Notes" }, top: { boxes, wires: [] }, not_drawn: [], not_read: [], cannot_open: 0, ...more });
+  const part = (id, name, more = {}) => ({ id, kind: "part", name, text: "", purpose: "", does: [], x: 0, y: 0, inside: { boxes: [], wires: [] }, ...more });
+  const design = (id, name, boxes, more) => ({ design: { name, id }, may_move: true, top: { boxes, wires: [] }, not_drawn: [], parts_elsewhere: [], taken_out: [], waiting_for_a_chat: false, ...more });
+  const answers = {
+    "/api/hub-drawings/own": hub("River", "own", [town, at("attic", "<b>Attic</b>", "", { no_place: true }), at("alone", "Alone", ""), at("other", "Other hub", "", { hub: true })], { not_drawn: ['"Gear" is also a part of "Bakery".'], not_read: ["Bakery"] }),
+    "/api/hub-drawings/other": hub("Other", "other", [at("gear", "Gear", "")]),
+    "/api/hub-drawings/Ann's": hub("Ann's", undefined, [at("gear", "Gear", "")]),
+    "/api/hubs": { hubs: [{ name: "No own", designs: [] }, { name: "River", designs: [], design: { graphId: "own", name: "Notes" } }] },
+    "/api/designs": { designs: [{ name: "Mill", graphId: "mill" }, { name: "Gear", graphId: "gear" }] },
+    "/api/drawings/gear": design("gear", "Gear", [part("cmp:wheel", "wheel")]),
+    "/api/drawings/notes": design("notes", "Notes", []),
+    "/api/drawings/mill": design("mill", "Mill", [part("cmp:mill", "Mill", { inside: { boxes: [part("cmp:gear", "gear", { designs: [{ id: "gear", name: "Gear", may_open: true }] }),
+      part("cmp:two", "gears", { x: 400, designs: [{ id: "gear", name: "Gear", may_open: true }, { id: "x", name: "Secret", may_open: false }] })], wires: [] } })], { parts_elsewhere: [{ id: "loose", name: "Loose", may_open: true }] }),
+  };
+  window.asked = [];
+  window.Clerk = { load: async () => {}, session: { getToken: async () => "tok" } };
+  window.fetch = async (url, o) => { asked.push({ url, method: o.method }); const body = answers[url]; return { status: body ? 200 : 404, ok: !!body, json: async () => body ?? { error: "There is no such hub among yours." } }; };
+}
+
 const parts = {
   /* A person starts with nothing and draws a design by hand. */
   async draw(b, check) {
@@ -503,7 +528,7 @@ const parts = {
 
     await b.open({ drawing: pumps(), before: flo2({ "/api/designs": [{ status: 200, body: { designs: [{ name: "Watering", graphId: "abc", role: "owner" }, { name: "<b>Attic</b>", graphId: "a/b", role: "viewer" }] } }], [URL]: [design()] }) });
     await b.press("#open"); await sleep(100);
-    check("their designs are listed by name, to open", JSON.stringify(await b.run("[...document.querySelectorAll('#panel .list a')].map((a)=>[a.textContent,a.getAttribute('href')])")) === '[["<b>Attic</b>","?design=a%2Fb"],["Watering","?design=abc"]]', await b.text("#panel"));
+    check("their designs are listed by name, to open, also where the hubs can't be", /Your hubs could not be listed just now/.test(await b.text("#panel")) && JSON.stringify(await b.run("[...document.querySelectorAll('#panel .list a')].map((a)=>[a.textContent,a.getAttribute('href').replace('&check','')])")) === '[["<b>Attic</b>","?design=a%2Fb"],["Watering","?design=abc"]]', await b.text("#panel"));
     await b.press("#panel .list li:nth-of-type(2) a"); await sleep(500);
     check("one of them opens", (await b.text("#trail")) === "Watering", await b.text("#trail"));
     await b.press("#open"); await sleep(100); await b.run("[...document.querySelectorAll('#panel a')].find((a)=>a.textContent==='Draw a new design').click()"); await sleep(500);
@@ -683,6 +708,118 @@ const parts = {
   },
 
   /* A phone shows a drawing and changes nothing. */
+  /* A hub as flo2 gives it: three tiers, a design used from two branches, one with no place, one that belongs to nothing, one that could
+     not be read, and one that is another hub's own. */
+  async hub(b, check) {
+    await b.open({ hub: "own", before: `(${hubFlo2})()` });
+    const names = () => b.run("[...document.querySelectorAll('#panel .list')][0].innerText.split('\\n').filter(Boolean).join()"), trail = () => b.run("document.getElementById('trail').textContent");
+    check("a hub is opened by its address, and its designs stand on it", (await trail()) === "River" && (await b.run("document.title")) === "River · flo2" && (await names()) === "Town,<b>Attic</b>,Alone,Other hub", await b.text("#panel"));
+    check("names that hold HTML are shown as text", !(await b.run("document.querySelector('#panel b')")));
+    check("nothing on it can be changed: no button for it, and no point to draw a wire from", await b.run("['palette','undo','redo','arrange','clear','save'].every((i)=>document.getElementById(i).hidden)") && (await b.run("document.getElementById('about').hidden")));
+    await b.shot("9-hub");
+    const t = await b.where("town"); await b.drag(t, [t[0] + 90, t[1] + 120]); await b.key("Delete");
+    check("nor moved or taken out", JSON.stringify(await b.where("town")) === JSON.stringify(t) && (await b.run("page.design.top.boxes.length")) === 4);
+    check("every box has its own place", await b.run("(function each(l){return new Set(l.boxes.map((b)=>b.x+' '+b.y)).size===l.boxes.length&&l.boxes.every((b)=>!b.inside||each(b.inside))})(page.design.top)"));
+    await b.run("page.drawing.pick(null)"); await b.click(await b.where("attic"));
+    check("a design with no place is marked, and a person is told how to settle it", /No place recorded yet/.test(await b.text("#panel")) && /In my flo2 hub "River", ask me what "<b>Attic<\/b>" is a part of/.test(await b.text("#panel .said")), await b.text("#panel"));
+    await b.click(await b.where("alone"));
+    check("one that belongs to nothing is not", !/No place/.test(await b.text("#panel")));
+    await b.click(await b.where("town"));
+    check("a design says what it is for, and how many are inside", /For the town\./.test(await b.text("#panel")) && /3 designs inside/.test(await b.text("#panel")), await b.text("#panel"));
+
+    await b.click(await b.where("town"), { count: 2 });
+    check("looking inside one shows the designs in it, itself among them", (await trail()) === "River›Town" && (await names()) === "Town itself,Mill,Bakery,Grain" && /[?&]in=town/.test(await b.run("location.search")), await names());
+    check("the wires say what uses what, once for two boxes", (await b.run("[...document.querySelectorAll('#panel .list')][1].innerText.split('\\n').filter(Boolean).join()")) === "Mill uses Grain,Bakery uses Grain");
+    await b.shot("9-hub-inside");
+    await b.click(await b.where("mill>grain"));
+    check("and between which designs that is, where it is further inside", /Gear uses Grain/.test(await b.text("#panel")), await b.text("#panel"));
+    await b.click(await b.where("grain"));
+    check("a design others only use says so", /Only used here/.test(await b.text("#panel")));
+    await b.click(await b.where("bakery"));
+    check("one that could not be read says so, and what is known still stands", /Could not be read just now/.test(await b.text("#panel")));
+    await b.reload();
+    check("a reload comes back to the same place", (await trail()) === "River›Town");
+    await b.click(await b.where("mill"), { count: 2 });
+    check("and further in", (await trail()) === "River›Town›Mill" && (await names()) === "Mill itself,Gear");
+    await b.stepBack();
+    check("the browser's Back button leads out one step", (await trail()) === "River›Town", await trail());
+    await b.press("#trail button");
+    check("and so does the trail", (await trail()) === "River");
+
+    await b.into("town"); await b.into("mill");
+    await b.led(async () => b.click(await b.where("gear"), { count: 2 }));
+    check("a design that holds none opens its own drawing at once, and the trail leads back through the hub", (await trail()) === "River›Town›Mill›Gear" && /[?&]design=gear/.test(await b.run("location.search")), await trail());
+    await b.into("cmp:wheel");
+    check("with its own steps behind", (await trail()) === "River›Town›Mill›Gear›wheel", await trail());
+    await b.type("x"); await b.press("#palette button"); await b.type("tooth");
+    await b.reload();
+    check("a reload keeps the way, and what is not saved", (await trail()).startsWith("River›Town›Mill›Gear") && /1 change not saved/.test(await b.text("#kept")), (await trail()) + await b.text("#kept"));
+    await b.led(() => b.link("Mill"));
+    check("a name on the trail leads there", (await trail()) === "River›Town›Mill" && (await b.run("page.path.join()")) === "town,mill", await trail());
+    await b.led(async () => b.click(await b.where("gear"), { count: 2 }));
+    check("and what was not saved in the design is there on coming back", /1 change not saved/.test(await b.text("#kept")), await b.text("#kept"));
+    await b.back();
+    await b.led(async () => b.click(await b.where("itself:mill"), { count: 2 }));
+    check("a design's own box opens its own drawing", (await trail()) === "River›Town›Mill›Mill itself", await trail());
+    await b.open({ hub: "own", fresh: false, before: `(${hubFlo2})()` });
+    await b.led(() => b.link("Ideas and notes of this hub"));
+    check("the hub's own design is offered by its page", (await trail()) === "River›Notes", await trail());
+    await b.back();
+    await b.led(async () => b.click(await b.where("other"), { count: 2 }));
+    check("a design that is another hub's own opens that hub", /[?&]hub=other/.test(await b.run("location.search")) && (await trail()) === "River›Other", await trail());
+    await b.open({ hub: "own", before: `(${hubFlo2})()` });
+    await b.press("#open"); await b.until("document.querySelectorAll('#panel .list').length===2");
+    check("Open lists the hubs above the designs", JSON.stringify(await b.run("[...document.querySelectorAll('#panel h3,#panel .list a')].map((a)=>a.textContent)")) === '["Hubs","No own","River","Designs","Gear","Mill"]' && JSON.stringify(await b.run("[...document.querySelectorAll('#panel .list a')].map((a)=>a.getAttribute('href').replace('&check',''))")) === '["?hub=No%20own","?hub=own","?design=gear","?design=mill"]', await b.text("#panel"));
+    await b.open({ hub: "nobodys", before: `(${hubFlo2})()` });
+    check("a hub that is not theirs says so", /There is no such hub among yours/.test(await b.text("#panel")), await b.text("#panel"));
+    await b.open({ hub: "Ann%27s", before: `(${hubFlo2})()` });
+    await b.led(async () => b.click(await b.where("gear"), { count: 2 }));
+    check("a hub opened by a name with an apostrophe keeps the way too", (await trail()) === "Ann's›Gear", await trail());
+    await b.led(() => b.link("Ann's"));
+    check("in both directions", (await trail()) === "Ann's", await trail());
+    if (b.phones) {
+      await b.open({ hub: "own", width: 390, height: 780, scale: 3, phone: true, before: `(${hubFlo2})()` });
+      const at = await b.where("town"); await b.tap(at); await b.tap(at); await sleep(150);
+      check("on a phone, two taps look inside", (await trail()) === "River›Town", await trail());
+      await b.shot("9-hub-phone");
+      const mill = await b.where("mill"); await sleep(450); await b.tap(mill); await b.tap(mill); await sleep(150);
+      await b.led(async () => { const g = await b.where("gear"); await sleep(450); await b.tap(g); await b.tap(g); });
+      check("and on into a design, with the way back", (await trail()) === "River›Town›Mill›Gear", await trail());
+    }
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+  /* A part that is told in a design of its own. */
+  async own(b, check) {
+    const trail = () => b.run("document.getElementById('trail').textContent");
+    await b.open({ design: "mill", before: `(${hubFlo2})()` }); await b.into("cmp:mill");
+    await b.click(await b.where("cmp:gear"));
+    check("a part says it has a design of its own, by name", /Has a design of its own/.test(await b.text("#panel")) && !!(await b.run("[...document.querySelectorAll('#panel a')].find((a)=>a.textContent==='Gear')")), await b.text("#panel"));
+    await b.click(await b.where("cmp:two"));
+    check("one that has several lists them, and names one the person may not open", /Has designs of its own/.test(await b.text("#panel")) && /Secret \(you can't open it\)/.test(await b.text("#panel")), await b.text("#panel"));
+    await b.button("Look inside");
+    check("where a person may change the design, the button still leads inside the part, to draw there", (await trail()) === "Mill›Mill›gears", await trail());
+    await b.press("#trail button:nth-of-type(2)");
+    await b.led(async () => b.click(await b.where("cmp:gear"), { count: 2 }));
+    check("looking inside a part with nothing drawn in it opens its design", (await trail()) === "Mill›Mill›Gear", await trail());
+    await b.back();
+    check("and Back leads to the level it was left at", (await trail()) === "Mill›Mill" && (await b.run("page.path.join()")) === "cmp:mill", await trail());
+    await b.led(async () => b.click(await b.where("cmp:gear"), { count: 2 }));
+    await b.led(() => b.run("document.querySelectorAll('#trail a')[1].click()"));
+    check("as the trail does", (await b.run("page.path.join()")) === "cmp:mill" && (await trail()) === "Mill›Mill", await trail());
+    await b.press("#trail button");
+    await b.reload();
+    check("the address follows the person out again", (await b.run("page.path.length")) === 0, await b.run("location.search"));
+    check("a design recorded as a part that no box holds is said, with a way to it", /not drawn: 1/.test(await b.text("#panel summary")) && (await b.run("document.querySelector('#panel details a').textContent")) === "Loose", await b.text("#panel"));
+    check("nothing was written by any of it", await b.run("!asked.some((a)=>a.method==='POST')"));
+    if (b.phones) {
+      await b.open({ design: "mill", width: 390, height: 780, scale: 3, phone: true, before: `(${hubFlo2})()` }); await b.into("cmp:mill");
+      await b.run("page.drawing.pick({boxes:['cmp:gear']})"); await b.tap(await b.where("cmp:gear"));
+      await b.run("page.drawing.pick(null)"); await sleep(450); await b.tap(await b.where("cmp:gear"));
+      await b.led(() => b.button("Look inside"));
+      check("on a phone the button leads on to the design", (await trail()) === "Mill›Mill›Gear", await trail());
+    }
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
   async phone(b, check) {
     await b.open({ width: 390, height: 780, scale: 3, phone: true, drawing: pumps(), into: "sys" });
     const swipe = async (a, c) => { await b.touch("touchStart", [a]); for (let i = 1; i <= 6; i++) { await b.touch("touchMove", [[a[0] + (c[0] - a[0]) * i / 6, a[1] + (c[1] - a[1]) * i / 6]]); await sleep(20); } await b.touch("touchEnd", []); await sleep(120); };

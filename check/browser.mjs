@@ -26,7 +26,7 @@ export async function start(port, gateway, who) {
   /* Whether this comes to be true, within 5 s: for what another tab, or an answer from flo2, brings about. */
   b.until = async (e) => { for (const t = Date.now(); Date.now() - t < 5000; await sleep(20)) if (await b.run(e)) return true; return false; };
   /* A new tab. fresh: false opens it in the same browser as the last one, so with whatever that left behind. */
-  b.open = async ({ width = 1280, height = 760, scale = 1, phone = false, fresh = true, drawing, into, design, before } = {}) => {
+  b.open = async ({ width = 1280, height = 760, scale = 1, phone = false, fresh = true, drawing, into, design, hub, before } = {}) => {
     if (fresh) { await context?.close(); context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: phone, hasTouch: phone }); }
     b.troubles.length = b.requests.length = 0;
     page = await context.newPage();
@@ -34,7 +34,7 @@ export async function start(port, gateway, who) {
     page.on("console", (m) => { if (m.type() === "error") b.troubles.push("log: " + m.text()); });
     page.on("request", (r) => b.requests.push(r.url()));
     if (before) await b.before(before);
-    for (let i = 0; ; i++) try { await page.goto(b.address + (design ? "&design=" + design : "")); break; } catch (e) { if (i === 40) throw e; await sleep(50); } // until serve.py is there
+    for (let i = 0; ; i++) try { await page.goto(b.address + (design ? "&design=" + design : hub ? "&hub=" + hub : "")); break; } catch (e) { if (i === 40) throw e; await sleep(50); } // until serve.py is there
     await ready();
     if (drawing) { await b.keep(typeof drawing === "string" ? drawing : JSON.stringify({ format: 2, drawing })); await b.reload(); }
     if (into) await b.into(into);
@@ -46,6 +46,10 @@ export async function start(port, gateway, who) {
   b.into = async (id) => { await b.run(`page.drawing.pick(null);page.look(${JSON.stringify(id)})`); await sleep(150); await drawn(page); };
   b.use = (tab) => { page = tab; return page.bringToFront(); };
   b.reload = async () => { await page.reload(); await ready(); };
+  /* After something that leads to another address, or the browser's own Back: until that page is there. */
+  b.led = async (doing) => { const was = page.url(); await doing(); await page.waitForURL((u) => u.href !== was, { timeout: 15000 }); await ready(); };
+  b.stepBack = async () => { await page.goBack(); await sleep(150); await drawn(page); }; // a step within one page
+  b.back = () => b.led(() => page.goBack({ waitUntil: "commit" }));
   b.keep = (text) => b.run(`localStorage.setItem("flo2-drawing", ${JSON.stringify(text)})`);
   b.close = () => page.close();
   b.run = (e) => inTime(e, page.evaluate(e));
@@ -72,6 +76,7 @@ export async function start(port, gateway, who) {
   b.middle = (selector) => b.run(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
   b.press = async (selector) => b.click(await b.middle(selector));
   b.button = async (words) => { const p = await b.run(`(()=>{const e=[...document.querySelectorAll("button")].find((x)=>x.textContent===${JSON.stringify(words)});if(!e)return null;e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); if (!p) throw new Error("no button: " + words); await b.click(p); };
+  b.link = async (words) => { const p = await b.run(`(()=>{const e=[...document.querySelectorAll("a")].find((x)=>x.textContent===${JSON.stringify(words)});if(!e)return null;e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); if (!p) throw new Error("no link: " + words); await b.click(p); };
   b.value = (selector) => b.run(`document.querySelector(${JSON.stringify(selector)}).value`);
   b.text = (selector) => b.run(`document.querySelector(${JSON.stringify(selector)}).textContent`);
   b.where = (id, side) => b.run(`page.drawing.where(${JSON.stringify(id)}, ${JSON.stringify(side || null)})`);

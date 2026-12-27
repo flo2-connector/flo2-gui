@@ -1,6 +1,7 @@
 // A drawing made by hand in the real page, saved through flo2's real gateway, read back out of the design through its chat door, and
 // opened on the page again, where a box a chat added stands beside the others and a moved one stays moved. Then it is changed on the page:
-// a chat reads each change in the design, is owed it, and one made in both places is asked about.
+// a chat reads each change in the design, is owed it, and one made in both places is asked about. Last, a hub that holds it is opened, and the
+// design from there.
 // Once with new designs starting on each engine. Needs, beside what check.mjs needs:
 //   FLO2           a checkout of flo2 with its packages installed
 //   DATABASE_URL   an empty Postgres 17 with flo2's migrations run
@@ -134,6 +135,26 @@ try {
       const again = await within(), bare = (l) => plain({ boxes: [...l.boxes].sort((a, c) => (a.id < c.id ? -1 : 1)), wires: [...l.wires].sort((a, c) => (a.id < c.id ? -1 : 1)) });
       check(`${on}: and put back as it was`, bare(again) === bare(full), bare(again) + bare(full));
       await b.shot("8-end-to-end-" + on);
+      /* In a hub, with another design that says it is a part of it, and that has a box for it. */
+      await b.open(); await b.type(`Kitchen on ${on}`); await b.button("Save to flo2"); await b.until("!!page.design.saved");
+      const kitchen = await b.run("page.design.saved.id"), hub = `River & "co" on ${on}`, use = (tool, args) => chat("use_design_tool", { design: kitchen, tool, arguments: args });
+      const saved1 = await use("external_dependency", { id: "dep:coffee", name: "Coffee", source: "flo2.io", version: "as it is", graph_id: saved0.id, relation: ["part_of"] });
+      const parts3 = await use("scan_nodes", { node_type: "Component" }), corner = (parts3.items ?? parts3.result?.items)[0];
+      const tied = [await use("add_component", { id: "cmp:corner", name: "coffee corner", level: "subsystem", description: "Where the coffee is." }),
+        await use("create_edge", { edge_type: "CONTAINS", from_type: "Component", from_id: corner.node_id, to_type: "Component", to_id: "cmp:corner" }),
+        await use("create_edge", { edge_type: "CONTAINS", from_type: "Component", from_id: "cmp:corner", to_type: "Resource", to_id: "dep:coffee" })];
+      await chat("make_or_change_a_hub", { hub, add: [saved0.id, kitchen] });
+      await b.open({ hub: encodeURIComponent(hub), fresh: false });
+      const trail = () => b.text("#trail");
+      check(`${on}: a hub opens with one design inside the other`, JSON.stringify((await b.top()).boxes.map((x) => [x.name, x.inside?.boxes.map((y) => y.kind + " " + y.name)])) === JSON.stringify([[`Kitchen on ${on}`, [`itself Kitchen on ${on}`, `design ${name}`]]]), JSON.stringify([await b.run("page.design"), saved1]));
+      await b.into(kitchen);
+      await b.led(async () => b.click(await b.where(saved0.id), { count: 2 })); await opened();
+      check(`${on}: and the design opens from it, with the way back`, (await trail()) === `${hub}›Kitchen on ${on}›${name}`, await trail());
+      await b.back(); await b.led(async () => b.click(await b.where("itself:" + kitchen), { count: 2 })); await opened(); await b.into(corner.node_id);
+      check(`${on}: a part a chat tied to a design of its own says so`, (await b.top()).boxes[0].inside.boxes[0]?.designs?.[0]?.id === saved0.id, JSON.stringify([tied, await b.top()]).slice(0, 3000));
+      await b.led(async () => b.click(await b.where("cmp:corner"), { count: 2 })); await opened();
+      check(`${on}: and from the part that is told in it`, (await trail()) === `${hub}›Kitchen on ${on}›Kitchen on ${on} itself›Kitchen on ${on}›${name}`, await trail());
+      await b.shot("9-end-to-end-hub-" + on);
       if (LARGE) {
         /* Put in the store of a design saved from the page, whose id it keeps. */
         await b.open(); await b.type(`Large on ${on}`); await b.button("Save to flo2");

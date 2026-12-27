@@ -18,11 +18,11 @@ await page.route((url) => url.href.startsWith(HOME), (route) => {
   const file = join(files, new URL(route.request().url()).pathname.slice(new URL(HOME).pathname.length) || "index.html");
   return existsSync(file) ? route.fulfill({ body: readFileSync(file), headers: { ...headers, "content-type": kinds[file.split(".").at(-1)] } }) : route.fulfill({ status: 404 });
 });
-const open = async () => { await page.goto(HOME + "?check"); await page.waitForFunction("window.page"); await page.waitForTimeout(300); };
+const open = async () => { await page.goto(HOME + "?check"); await page.waitForFunction(() => window.page); await page.waitForTimeout(300); };
 try {
   await open(); await page.keyboard.type("Garden", { delay: 12 });
   const drawn = await page.evaluate("JSON.stringify(page.design)");
-  await page.getByRole("button", { name: "Open a design" }).click(); await page.getByRole("button", { name: "Sign in" }).waitFor();
+  await page.getByRole("button", { name: "Open", exact: true }).click(); await page.getByRole("button", { name: "Sign in" }).waitFor();
   check("the real sign-in service loads under the page's policy, and says nobody is signed in", true);
   check("nothing was blocked, and nothing failed", !troubles.length, troubles.join(" | "));
   await page.getByRole("button", { name: "Save to flo2" }).click();

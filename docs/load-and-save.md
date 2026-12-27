@@ -1,7 +1,7 @@
 # Where a drawing is opened from and saved to
 
 The page opens and saves a drawing through one small object, handed to it. `page/keep-in-browser.js` is one: the drawing in this
-browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. A story's structure would be a third. Making a new design in flo2 is not one of these: it happens once, on the Save button (below).
+browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. `hubInFlo2` there has `open()` and nothing else: a hub is only looked at. A story's structure would be one more. Making a new design in flo2 is not one of these: it happens once, on the Save button (below).
 
     open()                      -> { drawing, said? }, or null when there is none; `said` is a sentence for the person, if there
                                    is something to say; throws with a sentence for the person
@@ -10,8 +10,8 @@ browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. A story'
 
 A drawing is plain data:
 
-    { id, about?, top: level, saved?: { name, id }, opened?: { name, id, mayChange, notDrawn, takenOut, waiting }, back?: [id, ...] }
-    level = { boxes: [{ id, kind, name, text, x?, y?, inside?: level }], wires: [{ id, from, to, name, text, flow, offers, ends? }] }
+    { id, about?, top: level, saved?: { name, id }, opened?: { name, id, mayChange, notDrawn, takenOut, waiting, partsElsewhere }, back?: [id, ...] }
+    level = { boxes: [{ id, kind, name, text, x?, y?, designs?, inside?: level }], wires: [{ id, from, to, name, text, flow, offers, ends? }] }
 
 - `about` is what the person said the whole design is for, letter for letter. It is not there when they said nothing.
 - `from` and `to` are box ids of the same level. `flow` is `forward`, `back` or `both`, as the wire is drawn. `offers` is
@@ -24,7 +24,8 @@ A drawing is plain data:
 - `opened` is there when the drawing is a design in flo2. `notDrawn` holds sentences, one for each thing the design has that boxes and
   wires cannot show; `takenOut` what was taken out on this page and can come back; `waiting` that a chat has not yet taken up what was
   changed here. `flow` may then be `unsaid`, and `ends` says what a wire joins further inside its two boxes. Each text also stands on
-  its own there: a part has `purpose` and `does: [{ id, name?, words }]`, a wire `about` and `details`; `text` is all of it in one.
+  its own there: a part has `designs: [{ id, name, may_open, hub? }]` where it is told in a design of its own, and `partsElsewhere` lists
+  in the same form the designs recorded as parts that no box holds. A part has `purpose` and `does: [{ id, name?, words }]`, a wire `about` and `details`; `text` is all of it in one.
 - `back` is what the person wants put back with the next save.
 
 - In a new drawing, the top holds one part, the whole system, with people and outside systems around it. The system's name is the
@@ -50,7 +51,7 @@ A drawing's `id` is what stops a second design: asking again with it is always s
 The page's address with `?design=<id>` opens that design instead of the drawing in this browser. On a phone, and by someone it is shared
 with to view, it is only looked at.
 
-    GET /api/drawings/<id>                                        200 { design: { name, id }, may_move, about?, top, not_drawn, taken_out, waiting_for_a_chat }
+    GET /api/drawings/<id>                                        200 { design: { name, id }, may_move, about?, top, not_drawn, parts_elsewhere, taken_out, waiting_for_a_chat }
     POST /api/drawings/<id>/places { places: { <id>: { x, y } } } 200 { kept }     only the boxes that moved, or had no place
     GET /api/designs                                              200 { designs: [{ name, graphId, role, ... }] }
     400, 403, 404, 502, 503 { error }                             `error` is a sentence for the person
@@ -58,6 +59,21 @@ with to view, it is only looked at.
 `about` comes for a design started in a chat too, where its project says what it is for. What a part, a person or a wire is in the design is
 again flo2's `drawing-table.ts`. The places are kept by flo2 beside the design, so
 moving a box is no change to the design.
+
+## Opening a hub
+
+`?hub=<the id of its own design, or its name>` opens a hub: its designs are the boxes, and nothing is changed or moved. `&in=<design>` is
+the level, so a reload and the browser's Back come to the same place. In a design's address `in` names a part, and is there only while it is true.
+
+    GET /api/hub-drawings/<hub>   200 { hub: { name, id? }, own_design?: { id, name }, top, not_drawn, not_read, cannot_open }    404, 502 { error }
+    GET /api/hubs                 200 { hubs: [{ name, design?: { graphId, ... }, ... }] }
+
+- A box is `{ id, kind: "design" | "itself" | "used", design, name, text, no_place?, unread?, hub?, inside? }`. `itself` stands inside its own
+  design and opens its own drawing; `used` is one that others only use; `hub` is another hub's own design, and opens that hub.
+- A wire is `{ id, from, to, uses: [{ by, of }] }`, from the design that uses to the one it uses.
+- The page gives the boxes their places each time, so the same hub always looks the same, and flo2 keeps none.
+- Going from one drawing to another is going to another address. The names passed on the way belong to that entry of the browser's history
+  (`common.js`), and stand before the trail of what is opened.
 
 ## Changing a design in flo2
 

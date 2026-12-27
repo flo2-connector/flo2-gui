@@ -61,9 +61,10 @@ Box.prototype.onDrawTitleBox = function (ctx, height) {
 };
 LiteGraph.registerNodeType("flo2/box", Box);
 
-/* kinds: { id: { shape: "square" | "round" | "cut", color } }; nameOf(box) and wireName(wire) give the words to draw.
+/* kinds: { id: { shape: "square" | "round" | "cut", color } }; nameOf(box) and wireName(wire, into) give the words to draw, `into` at the
+   end the wire goes to; leadsOn(box) whether there is more behind a box than what is drawn inside it.
    onJoin(fromId, toId), onMoved(), onPick(picked), onOpen(id), onBlank(x, y) and onDelete() each say what a person did. */
-export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly: byFinger, onJoin, onMoved, onPick, onOpen, onBlank, onDelete }) {
+export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () => false, viewOnly: byFinger, onJoin, onMoved, onPick, onOpen, onBlank, onDelete }) {
   LiteGraph.pointerevents_method = "mouse"; // the library's pointer mode never reports a double-click
   LiteGraph.release_link_on_empty_shows_menu = false;
   Object.assign(LiteGraph, { NODE_TITLE_COLOR: "#ecebe6", NODE_DEFAULT_BGCOLOR: "#2e3331", NODE_TEXT_COLOR: "#c9cbc5", NODE_TITLE_HEIGHT: TITLE, NODE_SLOT_HEIGHT: SLOT });
@@ -137,9 +138,9 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, viewOnly: byFin
     const box = node.box, ctx = view.ctx;
     ctx.font = TITLE_FONT;
     node.title = fitted(ctx, nameOf(box), WIDTH - TITLE - 8);
-    node.holdsSome = !!(box.inside && box.inside.boxes.length);
+    node.holdsSome = !!(box.inside && box.inside.boxes.length) || leadsOn(box);
     ctx.font = FONT;
-    for (const slot of [...(node.inputs || []), ...(node.outputs || [])]) slot.label = slot.wire ? fitted(ctx, wireName(slot.wire), WIDTH / 2 - 28) : "＋";
+    for (const [slots, into] of [[node.inputs, true], [node.outputs, false]]) for (const slot of slots || []) slot.label = slot.wire ? fitted(ctx, wireName(slot.wire, into), WIDTH / 2 - 28) : "＋";
     node.lines = wrapped(ctx, box.text, WIDTH - 24, 4);
     node.textTop = Math.max((node.inputs || []).length, (node.outputs || []).length) * SLOT + 8;
     node.size = [WIDTH, node.textTop + node.lines.length * LINE + 12];

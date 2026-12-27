@@ -3,15 +3,11 @@ import { createDrawing } from "./drawing.js";
 import { KINDS, ABOUT, FLOWS, UNSAID, MOST, newId, kindsAt, systemOf, oneWhole, newDrawing, asAnother, isUntouched, newBox, newWire, inDesign, newFunction, nameOf as named, wireName, whyNotJoin, mayOffer } from "./designs.js";
 import { changesBetween, howMany, putOnto, renamed, takeOut, setText, textIn, holdersOf, isIn, inWords, rootOf, wayOf } from "./changes.js";
 import { inBrowser, draftOf } from "./keep-in-browser.js";
-import { saveToFlo2, pressedBeforeSignIn, designInFlo2, myDesigns, signIn, whoIsIt } from "./flo2.js";
-
-const $ = (id) => document.getElementById(id);
-const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.flat().filter((k) => k != null)); return n; };
-const button = (textContent, onclick, more) => el("button", { type: "button", textContent, onclick, ...more });
-const viewOnly = matchMedia("(pointer: coarse) and (hover: none)").matches; // a design is edited on a computer and viewed on a phone
+import { saveToFlo2, pressedBeforeSignIn, designInFlo2, whoIsIt } from "./flo2.js";
+import { $, el, button, list, say, toSay, trouble, viewOnly, asked, addressOf, isHere, openOther, wayHere, wayOnFrom, goTo, linkTo, pathTo, showTrail, choose } from "./common.js";
 
 /* What the page is on: the drawing in this browser, or the design in flo2 its address names. */
-const asked = new URLSearchParams(location.search), wanted = asked.get("design");
+const wanted = asked.get("design");
 const place = wanted ? designInFlo2(wanted) : inBrowser;
 
 const nothing = { id: "", top: { boxes: [], wires: [] } }; // until a design is there, and on a phone when there is no drawing
@@ -37,9 +33,6 @@ const boxesOnPath = () => { let l = design.top; return path.map((id) => { const 
 const level = () => (path.length ? boxesOnPath().at(-1).inside : design.top);
 const boxOf = (id) => level().boxes.find((b) => b.id === id);
 const wireOf = (id) => level().wires.find((w) => w.id === id);
-
-let quiet;
-function say(text, { stay = false } = {}) { $("message").textContent = text; clearTimeout(quiet); if (!stay) quiet = setTimeout(() => ($("message").textContent = ""), 7000); }
 
 /* ---- keeping it, and undo ---- */
 let kept = design, last = JSON.stringify(design);
@@ -124,10 +117,10 @@ function buttons() {
 
 /* ---- the drawing ---- */
 const drawing = createDrawing($("canvas"), {
-  kinds: KINDS, nameOf, wireName, viewOnly,
+  kinds: KINDS, nameOf, wireName, leadsOn, viewOnly,
   onMoved: moved,
   onPick: panel,
-  onOpen: lookInside,
+  onOpen: further,
   onBlank: (x, y) => (path.length || manyAtTop() ? add("part", x - 115, y) : say("Parts go inside the whole system: double-click its box to look inside.")),
   onDelete: remove,
   onJoin: join,
@@ -161,6 +154,21 @@ function lookInside(id) {
   if (!KINDS[boxOf(id).kind].holds) return;
   path.push(id); go();
 }
+/* ---- a part that has a design of its own ---- */
+const designsOf = (b) => b.designs ?? [];
+function leadsOn(b) { return designsOf(b).length > 0; } // the drawing asks while this file is still being read
+/* Further in: what is drawn inside, and else the one design of its own there is. */
+function further(id) {
+  const b = boxOf(id), its = designsOf(b);
+  if (!b.inside?.boxes.length && its.length === 1 && its[0].may_open) leaveFor(its[0]); else lookInside(id);
+}
+/* The names from here to another design, and this page's own address made the level it is left at, so that Back leads there. */
+const here = (n = path.length) => addressOf({ design: wanted, in: path[n - 1] });
+const wayOn = () => wayOnFrom([{ name: topName(), href: here(0) }, ...boxesOnPath().map((b, i) => ({ name: nameOf(b), href: here(i + 1) }))]);
+function leaveFor(other) { step(); history.replaceState(history.state, "", here()); goTo(openOther(other), wayOn()); }
+const toOther = (other, words) => (other.may_open ? linkTo(words, openOther(other), () => { step(); history.replaceState(history.state, "", here()); return wayOn(); }) : el("span", { className: "quiet", textContent: `${other.name} (you can't open it)` }));
+/* Entered from the level of a hub that has the same name, this is the design itself. */
+const topName = () => (design.opened ? design.opened.name + (wayHere.at(-1)?.name === design.opened.name ? " itself" : "") : "Overview");
 function pick(what, type) {
   drawing.pick(what); panel(what);
   const name = type && $("panel").querySelector("input");
@@ -173,17 +181,15 @@ function go(how) {
   path = path.slice(0, path.findIndex((id) => { const b = l.boxes.find((x) => x.id === id); l = b && b.inside; return !l; }) >>> 0);
   drawing.allow({ change: !locked(), move: !locked() });
   $("message").textContent = "";
+  if (wanted && design.opened && !isHere(here()) && asked.has("in")) { asked.delete("in"); history.replaceState(history.state, "", addressOf({ design: wanted })); } // no longer where it says
   trail(); about(); palette(); buttons(); panel(null);
   if (whyNot()) tellKept();
   drawing.open(level(), how); // last: it is fitted to the room these leave it
 }
 
 function trail() {
-  const up = (n, name) => button(name, () => { path = path.slice(0, n); go(); });
-  const inside = boxesOnPath();
-  const top = design.opened?.name ?? "Overview";
-  const here = (textContent) => el("span", { ariaCurrent: "page", textContent });
-  $("trail").replaceChildren(...(inside.length ? [up(0, top), ...inside.flatMap((b, i) => ["›", i === inside.length - 1 ? here(nameOf(b)) : up(i + 1, nameOf(b))])] : [here(top)]));
+  const up = (n) => () => { path = path.slice(0, n); go(); };
+  showTrail([{ name: topName(), go: up(0) }, ...boxesOnPath().map((b, i) => ({ name: nameOf(b), go: up(i + 1) }))]);
 }
 /* What the whole design is for, at every level. Where it can't be written and says nothing, there is no box. */
 const purpose = $("about").querySelector("textarea");
@@ -216,7 +222,6 @@ function choice(label, options, value, set, more) {
   const s = el("select", { disabled: locked(), onchange: () => set(s.value), ...more }, options.map(([v, t]) => new Option(t, v, false, v === value)));
   return el("label", {}, label, s);
 }
-const list = (items) => el("ul", { className: "list" }, items.map((b) => el("li", {}, b)));
 const toBox = (b) => button(`${nameOf(b)}`, () => pick({ boxes: [b.id] }), { title: KINDS[b.kind].label });
 const wireWords = (w) => `${nameOf(boxOf(w.from))} ${{ forward: "→", back: "←", both: "↔" }[w.flow] ?? "–"} ${nameOf(boxOf(w.to))}: ${wireName(w)}`;
 const toWire = (w) => button(wireWords(w), () => pick({ wire: w.id }));
@@ -238,8 +243,13 @@ function overview(l) {
     design.opened && !path.length ? [waiting(), takenOut()] : null,
     l.boxes.length ? [el("h3", { textContent: "Boxes" }), list(l.boxes.map(toBox))] : null,
     l.wires.length ? [el("h3", { textContent: "Interfaces" }), list(l.wires.map(toWire))] : null,
-    !path.length && design.opened?.notDrawn.length ? el("details", {}, el("summary", { textContent: `In the design and not drawn: ${design.opened.notDrawn.length}` }), el("ul", {}, design.opened.notDrawn.map((t) => el("li", { textContent: t })))) : null,
+    !path.length && design.opened ? notDrawn(design.opened) : null,
   ].flat(2);
+}
+function notDrawn({ notDrawn, partsElsewhere }) {
+  const n = notDrawn.length + partsElsewhere.length;
+  return n ? el("details", {}, el("summary", { textContent: `In the design and not drawn: ${n}` }), el("ul", {}, notDrawn.map((t) => el("li", { textContent: t })),
+    partsElsewhere.map((d) => el("li", {}, "A design that is a part of this one, and no box says which: ", toOther(d, d.name))))) : null;
 }
 /* What is not in flo2 yet, and the way back from it. */
 function notSavedYet() {
@@ -276,8 +286,6 @@ function takenOut() {
     `"${t.name}"${t.with.length ? ` with ${t.with.map((n) => `"${n}"`).join(", ")}` : ""} `,
     locked() ? null : design.back?.includes(t.id) ? el("span", { className: "quiet" }, "comes back when you save. ", button("Leave it out", () => back(t.id, false))) : button("Put back", () => back(t.id, true)))))];
 }
-const toSay = (ask) => [el("p", { className: "said", textContent: ask }),
-  el("div", { className: "actions" }, button("Copy", (e) => navigator.clipboard.writeText(ask).then(() => (e.target.textContent = "Copied"), () => say("This browser did not allow copying. Select the words instead."))))];
 /* What a person does next with a design that began as a drawing. */
 function saved({ name, id }) {
   const ask = `Open my flo2 design "${name}". I drew it on flo2.io. Read it back to me, then ask me what it still needs.`;
@@ -287,7 +295,7 @@ function saved({ name, id }) {
     ...toSay(ask),
     el("p", { className: "quiet" }, el("a", { href: "/account/", textContent: "Your designs" }), " lists it. ", el("a", { href: "/connect/", textContent: "Connect a chat" }), " if you have not yet."),
     el("p", { className: "quiet", textContent: "This picture stays as it was saved. The design itself is changed in a chat, or here once you open it:" }),
-    el("p", {}, el("a", { href: `?design=${encodeURIComponent(id)}`, textContent: "Open the design as it is now" })),
+    el("p", {}, el("a", { href: addressOf({ design: id }), textContent: "Open the design as it is now" })),
   ];
 }
 const several = (ids) => [el("h2", { textContent: `${ids.length} boxes` }), el("p", { className: "quiet", textContent: "Drag one to move them all." }),
@@ -302,8 +310,9 @@ function boxPanel(b, l) {
     el("h2", { textContent: whole ? "The whole system" : kind.label }),
     field(whole && !wanted ? "Name, also the design's" : "Name", "input", b, "name", renamed),
     whole && wanted && !locked() ? el("p", { className: "quiet", textContent: `This is the name of the box. In your list of designs it stays "${design.opened.name}".` }) : null,
+    designsOf(b).length ? [el("h3", { textContent: designsOf(b).length > 1 ? "Has designs of its own" : "Has a design of its own" }), el("ul", { className: "said-so" }, designsOf(b).map((d) => el("li", {}, toOther(d, d.name))))] : null,
     b.does ? does(b) : field(wanted ? kind.says : kind.asks, "textarea", b, "text", () => drawing.redress([b.id])),
-    el("div", { className: "actions" }, kind.holds ? button("Look inside", () => lookInside(b.id)) : null, locked() || whole ? null : button("Delete", remove)),
+    el("div", { className: "actions" }, kind.holds ? button("Look inside", () => (locked() ? further : lookInside)(b.id)) : null, locked() || whole ? null : button("Delete", remove)),
     mine.length ? [el("h3", { textContent: "Interfaces" }), list(wires.map(([, shown]) => shown))] : null,
     locked() || !others.length ? null : el("div", { className: "row" }, el("label", {}, "Join to", target), button("Join", () => join(b.id, target.value))),
   ].flat();
@@ -470,21 +479,8 @@ function nameIt(words) { path = []; go(); pick({ boxes: [systemOf(design).id] },
 $("save").onclick = () => (wanted ? saveChanges() : save());
 addEventListener("pageshow", (e) => { if (e.persisted && sending) location.reload(); }); // back from signing in by the Back button
 
-/* ---- the person's designs ---- */
-/* What went wrong with flo2, in the side panel, with the way to sign in when that is what is missing. */
-const trouble = (e) => [el("p", { textContent: e.message }), e.signIn ? el("div", { className: "actions" }, button("Sign in", () => signIn().catch((x) => say(x.message, { stay: true })))) : null].filter(Boolean);
-async function choose() {
-  const here = el("div", {}, el("p", { className: "quiet", textContent: "Looking for your designs…" }));
-  const mine = wanted ? el("p", {}, el("a", { href: location.pathname, textContent: viewOnly ? "The drawing in this browser" : "Draw a new design" })) : null;
-  step();
-  $("panel").replaceChildren(el("h2", { textContent: "Open a design" }), ...[mine].filter(Boolean), here);
-  try {
-    const designs = await myDesigns();
-    here.replaceChildren(designs.length ? el("ul", { className: "list" }, [...designs].sort((a, b) => a.name.localeCompare(b.name)).map((d) => el("li", {}, el("a", { href: `?design=${encodeURIComponent(d.graphId)}`, textContent: d.name, ...(d.graphId === wanted ? { ariaCurrent: "page" } : {}) }))))
-      : el("p", { className: "quiet", textContent: "You have no designs in flo2 yet." }));
-  } catch (e) { here.replaceChildren(...trouble(e)); }
-}
-$("open").onclick = choose;
+/* ---- the person's hubs and designs ---- */
+$("open").onclick = () => { step(); choose(addressOf({ design: wanted ?? undefined }), wanted ? el("p", {}, el("a", { href: location.pathname, textContent: viewOnly ? "The drawing in this browser" : "Draw a new design" })) : null); };
 
 /* ---- the buttons ---- */
 if (wanted) for (const id of ["palette", "clear"]) $(id).hidden = true;
@@ -534,6 +530,7 @@ function takeUp() {
 let failed = null;
 if (wanted) { go(); $("empty").textContent = "Opening the design…"; }
 const left = await place.open().catch((e) => { failed = e; return null; });
+if (left && asked.has("in")) path = pathTo(asked.get("in"), left.drawing.top);
 take(left ? left.drawing : design);
 if (wanted && left) takeUp();
 if (wanted) { if (left) document.title = `${design.opened.name} · flo2`; else $("panel").replaceChildren(el("h2", { textContent: "Not opened" }), ...trouble(failed)); }

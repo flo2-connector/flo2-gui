@@ -20,7 +20,7 @@ h3 { font-size:14px; margin:18px 0 6px; }
 header { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; padding:8px 14px; background:var(--side); border-bottom:1px solid var(--line); }
 #home { font-weight:700; text-decoration:none; }
 #trail { display:flex; align-items:center; gap:6px; min-width:0; flex:1 1 220px; overflow:hidden; white-space:nowrap; }
-#trail button { min-width:28px; overflow:hidden; text-overflow:ellipsis; background:none; border:0; padding:6px 4px; color:var(--accent); }
+#trail button, #trail a { min-width:28px; overflow:hidden; text-overflow:ellipsis; background:none; border:0; padding:6px 4px; color:var(--accent); text-decoration:none; }
 #trail [aria-current] { font-weight:600; overflow:hidden; text-overflow:ellipsis; }
 #kept { margin:0; color:var(--muted); font-size:13px; }
 #kept.bad { color:#f0a37a; }
@@ -36,6 +36,8 @@ main { flex:1; display:flex; min-height:0; }
 aside { background:var(--side); padding:14px; overflow:auto; }
 #palette { width:160px; flex-shrink:0; border-right:1px solid var(--line); }
 #palette button { display:block; width:100%; margin-bottom:8px; text-align:left; border-left:4px solid var(--kind); }
+.actions a { background:#2f3432; border:1px solid var(--line); border-radius:6px; padding:6px 12px; color:inherit; text-decoration:none; }
+.actions a:hover { border-color:var(--accent); }
 #panel { width:320px; flex-shrink:0; border-left:1px solid var(--line); overflow-wrap:anywhere; }
 #stage { flex:1; position:relative; min-width:0; }
 #canvas { position:absolute; inset:0; width:100%; height:100%; display:block; outline:none; touch-action:none; }
@@ -47,9 +49,10 @@ aside { background:var(--side); padding:14px; overflow:auto; }
 label { display:block; margin:0 0 12px; color:var(--muted); font-size:13px; }
 label input, label textarea, label select { font-size:15px; color:var(--ink); }
 .quiet { color:var(--muted); }
+.words { white-space:pre-line; }
 .list { list-style:none; margin:0; padding:0; }
 .list button { width:100%; margin-bottom:6px; text-align:left; }
-.actions { display:flex; gap:8px; margin:14px 0; }
+.actions { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0; }
 .row { display:flex; gap:8px; align-items:end; }
 .row label { flex:1; margin:0; }
 
