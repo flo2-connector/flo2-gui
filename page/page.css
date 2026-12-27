@@ -58,7 +58,8 @@ label input, label textarea, label select { font-size:15px; color:var(--ink); }
   #about span { width:auto; padding:0; }
   #about textarea { flex:none; }
   main { flex-direction:column; }
-  #palette { display:none; }
+  #palette { display:flex; flex-wrap:wrap; align-items:center; gap:8px; width:auto; padding:8px 14px; border-right:0; border-bottom:1px solid var(--line); }
+  #palette h2, #palette button { width:auto; margin:0; }
   #panel { width:auto; max-height:38%; border-left:0; border-top:1px solid var(--line); }
 }
 .list a { display:block; margin-bottom:6px; padding:6px 12px; background:#2f3432; border:1px solid var(--line); border-radius:6px; color:inherit; text-decoration:none; }
