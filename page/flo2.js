@@ -61,6 +61,10 @@ export async function saveToFlo2(drawing, { back = false } = {}) {
 
 /* The person's designs, and those shared with them: [{ name, graphId, ... }]. */
 export const myDesigns = async () => (await told("/api/designs")).designs;
+/* Their hubs, and those shared with them: [{ name, design?: { graphId, ... }, ... }]. */
+export const myHubs = async () => (await told("/api/hubs")).hubs;
+/* A hub in flo2, by the id of its own design or by its name: only opened, never saved to (docs/load-and-save.md). */
+export const hubInFlo2 = (hub) => ({ open: () => told(`/api/hub-drawings/${encodeURIComponent(hub)}`) });
 
 /* Who is signed in, so that what one person left in this browser is not shown to another. */
 export const whoIsIt = () => window.Clerk?.user?.id ?? "";
@@ -70,10 +74,10 @@ export const whoIsIt = () => window.Clerk?.user?.id ?? "";
 export function designInFlo2(id) {
   const at = `/api/drawings/${encodeURIComponent(id)}`;
   let there = new Set(); // the boxes flo2 has, whose places it keeps
-  const opened = ({ design, may_move, about, top, not_drawn, taken_out, waiting_for_a_chat }) => {
+  const opened = ({ design, may_move, about, top, not_drawn, taken_out, waiting_for_a_chat, parts_elsewhere = [] }) => {
     there = new Set();
     (function each(l) { for (const b of l.boxes) { there.add(b.id); if (b.inside) each(b.inside); } })(top);
-    return { id: design.id, about, top, opened: { name: design.name, id: design.id, mayChange: may_move, notDrawn: not_drawn, takenOut: taken_out, waiting: waiting_for_a_chat } };
+    return { id: design.id, about, top, opened: { name: design.name, id: design.id, mayChange: may_move, notDrawn: not_drawn, takenOut: taken_out, waiting: waiting_for_a_chat, partsElsewhere: parts_elsewhere } };
   };
   return {
     async open() { return { drawing: opened(await told(at)) }; },
