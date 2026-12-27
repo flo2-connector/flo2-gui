@@ -19,6 +19,9 @@ let design = viewOnly || wanted ? nothing : newDrawing();
 let sending = false;
 /* On a phone, while it is being saved, and a new drawing once it is a design: from then on that design is the one that is changed. */
 const locked = () => viewOnly || sending || (wanted ? !design.opened?.mayChange : !!design.saved);
+/* Why nothing can be changed here, for a person who looks for how; nothing while it can be. Whatever takes the changing away has its words here. */
+const whyNot = () => (wanted && design.opened && !design.opened.mayChange ? "It is shared with you to view, so it can't be changed here." : !viewOnly || (wanted && !design.opened) ? ""
+  : wanted ? "To change this design, open it on a computer." : design.top.boxes.length ? "A phone can show this drawing but not change it." : "");
 const system = () => (wanted ? base && oneWhole(base) && design.top.boxes.find((b) => b.id === oneWhole(base).id) : systemOf(design)); // the one box that stays
 
 /* A design in flo2 is changed here first, and flo2 has it all when the person says so. `base` is the design as flo2 has it, as far as is
@@ -54,7 +57,7 @@ function keepPlace() {
 }
 function tellKept() {
   const n = unsaved();
-  $("kept").textContent = !wanted ? (design.saved ? "Saved to flo2" : "Kept in this browser") : sent && !sending ? "Your last save may not be complete" : n ? `${n} ${n === 1 ? "change" : "changes"} not saved to flo2 yet` : keptAs;
+  $("kept").textContent = whyNot() || (!wanted ? (design.saved ? "Saved to flo2" : "Kept in this browser") : sent && !sending ? "Your last save may not be complete" : n ? `${n} ${n === 1 ? "change" : "changes"} not saved to flo2 yet` : keptAs);
   $("kept").className = "";
 }
 /* What is not in flo2 yet stays in this browser until it is. */
@@ -169,9 +172,10 @@ function go(how) {
   let l = design.top;
   path = path.slice(0, path.findIndex((id) => { const b = l.boxes.find((x) => x.id === id); l = b && b.inside; return !l; }) >>> 0);
   drawing.allow({ change: !locked(), move: !locked() });
-  drawing.open(level(), how);
   $("message").textContent = "";
   trail(); about(); palette(); buttons(); panel(null);
+  if (whyNot()) tellKept();
+  drawing.open(level(), how); // last: it is fitted to the room these leave it
 }
 
 function trail() {
@@ -226,7 +230,7 @@ function overview(l) {
   return [
     design.saved ? saved(design.saved) : el("h2", { textContent: design.opened && !path.length ? design.opened.name : "Details" }),
     design.opened ? notSavedYet() : null,
-    el("p", { className: "quiet", textContent: wanted && !viewOnly ? (!design.opened ? "" : locked() && !sending ? "Pick a box or a wire to read it. Double-click a part to look inside. It is shared with you to view, so it can't be changed here."
+    el("p", { className: "quiet", textContent: wanted && !viewOnly ? (!design.opened ? "" : locked() && !sending ? "Pick a box or a wire to read it. Double-click a part to look inside."
         : "Pick a box or a wire to change it. Drag from a ＋ to another box to join them. Double-click a part to look inside" + (path.length ? ", or an empty place to add one." : ".") + " What you change goes into the design when you save. Where the boxes sit is kept by itself.") : viewOnly ? "Tap a box or a wire to read it. Tap a part twice to look inside."
       : design.saved ? "Pick a box or a wire to read it. Double-click a part to look inside."
       : !path.length ? "This is your whole system, and what is around it. Double-click its box to draw the parts inside. Add the people and outside systems it deals with here, and drag from a ＋ to another box to join them."

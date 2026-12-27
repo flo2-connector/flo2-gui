@@ -484,7 +484,7 @@ const parts = {
     check("and goes with the next one", (await b.run("['cmp:bed','act:ann'].every((i)=>i in asked.at(-1).body.places)")) && (await b.text("#kept")) === "Places kept in flo2");
 
     await b.open({ design: "abc", before: flo2({ [URL]: [design({ may_move: false })], ...kept }) });
-    check("a design shared to view says why it does not move", /shared with you to view/.test(await b.text("#panel")), await b.text("#panel"));
+    check("a design shared to view says why it does not move", /shared with you to view/.test(await b.text("#kept")), await b.text("#kept"));
     const w = await b.where("cmp:bed"); await b.drag(w, [w[0] + 60, w[1] + 60]);
     check("and it does not move", JSON.stringify(await boxAt("cmp:bed")) === "[500,40]" && (await b.run("asked.length===1 && document.getElementById('arrange').disabled")));
     await b.click(await b.where("cmp:pump")); await b.key("Delete");
@@ -508,6 +508,27 @@ const parts = {
     check("one of them opens", (await b.text("#trail")) === "Watering", await b.text("#trail"));
     await b.press("#open"); await sleep(100); await b.run("[...document.querySelectorAll('#panel a')].find((a)=>a.textContent==='Draw a new design').click()"); await sleep(500);
     check("and the drawing in this browser is still there to go back to", await b.run("localStorage.getItem('flo2-drawing').includes('\"id\":\"d\"') && document.querySelector('#kept').textContent==='Kept in this browser'"));
+
+    /* The owner looked for Add on a phone: the page had taken it away and said nowhere why; and a narrow window on a computer had none either
+       (flo2-gui's design, fact:root-cause-a-phone-hides-every-way-to-change-a-saved-design-and-does-not-say-so-2026-12-27). */
+    const silent = [], onScreen = (sel) => b.run(`[...document.querySelectorAll('${sel}')].some((e)=>{const r=e.getBoundingClientRect();return e.checkVisibility()&&e.textContent.trim()&&r.width>0&&r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth})`);
+    for (const may_move of [true, false]) for (const [width, phone] of [[360], [620], [800], [1280], ...(b.phones ? [[390, true], [1280, true]] : [])]) {
+      await b.open({ width, height: 780, ...(phone ? { phone, scale: 2 } : {}), design: "abc", before: flo2({ [URL]: [design({ may_move })], ...kept }) });
+      for (const box of [null, "cmp:bed"]) {
+        if (box) await b.run(`page.drawing.pick({boxes:['${box}']})`);
+        const add = await onScreen("#palette button"), why = (await onScreen("#kept")) && /computer|shared with you/.test(await b.text("#kept"));
+        if (add !== (may_move && !phone) || why === add) silent.push(`${width}${phone ? " phone" : ""}${may_move ? "" : " to view"}${box ? ", a box picked" : ""}: ${add ? "Add" : "no Add"}, ${why ? "says why" : "says nothing"}`);
+      }
+    }
+    /* It was fitted before the rows around it were filled, which then took its room: at 412 wide a single box was half under the panel. */
+    const low = [];
+    for (const [width, phone] of [[360], [620], [1280], ...(b.phones ? [[390, true]] : [])]) {
+      await b.open({ width, height: 780, ...(phone ? { phone, scale: 2 } : {}), design: "abc", before: flo2({ [URL]: [design({ about: "To water a bed.", top: level([part("cmp:only", 0, 0)]) })], ...kept }) });
+      const down = await b.run("(()=>{const c=document.getElementById('canvas').getBoundingClientRect();return (page.drawing.where('cmp:only')[1]-c.y)/c.height})()");
+      if (down < 0.3 || down > 0.6) low.push(`${width}${phone ? " phone" : ""}: ${Math.round(down * 100)}% down`);
+    }
+    check("a design just opened stands in the middle of the room it has", !low.length, low.join(" | "));
+    check("at every size, either Add is on the screen or the page says there why nothing can be changed", !silent.length, silent.join(" | "));
 
     if (b.phones) {
       await b.open({ width: 390, height: 780, scale: 3, phone: true, design: "abc", before: flo2({ [URL]: [design()], ...kept }) });
@@ -669,6 +690,7 @@ const parts = {
     await b.tap(await b.where("tank")); await sleep(450);
     check("a tap shows a box's details, and they cannot be changed", await b.run("document.querySelector('#panel input').value==='tank' && document.querySelector('#panel input').readOnly"));
     await b.shot("3-phone");
+    check("and the page says that a phone cannot", /not change it/.test(await b.text("#kept")), await b.text("#kept"));
     const p = await b.where("pump"); await b.tap(p); await b.tap(p); await sleep(150);
     check("two taps look inside", (await b.run("page.path.join()")) === "sys,pump");
     await b.press("#trail button:nth-of-type(2)");
