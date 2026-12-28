@@ -56,6 +56,14 @@ export function showTrail(steps) {
   $("trail").replaceChildren(...all.flatMap((x, i) => (i ? ["›", x] : [x])));
 }
 
+/* The two views of a design, "Drawing" and "Records", with the one the person is in marked. `other`: where the other view is to open, so that
+   what is picked in one is picked in the other. */
+export function showViews(on, other) {
+  const words = { drawing: "Drawing", records: "Records" }, to = addressOf({ design: other.design, view: on === "drawing" ? "records" : undefined, ...other });
+  $("views").replaceChildren(...Object.keys(words).map((v) => (v === on ? el("span", { ariaCurrent: "page", textContent: words[v] }) : linkTo(words[v], to, () => wayHere))));
+  $("views").hidden = false;
+}
+
 /* ---- the person's hubs and designs ---- */
 /* In the side panel. `also`: what else can be opened, beside them. */
 export async function choose(here, also) {

@@ -4,7 +4,7 @@ import { KINDS, ABOUT, FLOWS, UNSAID, MOST, newId, kindsAt, systemOf, oneWhole, 
 import { changesBetween, howMany, putOnto, renamed, takeOut, setText, textIn, holdersOf, isIn, inWords, rootOf, wayOf } from "./changes.js";
 import { inBrowser, draftOf } from "./keep-in-browser.js";
 import { saveToFlo2, pressedBeforeSignIn, designInFlo2, whoIsIt } from "./flo2.js";
-import { $, el, button, list, say, toSay, trouble, viewOnly, asked, addressOf, isHere, openOther, wayHere, wayOnFrom, goTo, linkTo, pathTo, showTrail, choose } from "./common.js";
+import { $, el, button, list, say, toSay, trouble, viewOnly, asked, addressOf, isHere, openOther, wayHere, wayOnFrom, goTo, linkTo, pathTo, showTrail, showViews, choose } from "./common.js";
 
 /* What the page is on: the drawing in this browser, or the design in flo2 its address names. */
 const wanted = asked.get("design");
@@ -226,8 +226,21 @@ const toBox = (b) => button(`${nameOf(b)}`, () => pick({ boxes: [b.id] }), { tit
 const wireWords = (w) => `${nameOf(boxOf(w.from))} ${{ forward: "→", back: "←", both: "↔" }[w.flow] ?? "–"} ${nameOf(boxOf(w.to))}: ${wireName(w)}`;
 const toWire = (w) => button(wireWords(w), () => pick({ wire: w.id }));
 
+/* The record of the design a picked thing is, if it is in the design yet. */
+function recordOf(what) {
+  const id = what?.wire ? rootOf(what.wire) : what?.boxes?.length === 1 ? what.boxes[0] : undefined;
+  return id && isIn(base, what.wire ?? id) ? id : undefined;
+}
+/* Where a record stands on the drawing: { path, pick }. A thing a part does is that part. */
+function standsAt(id, l = design.top, path = []) {
+  for (const b of l.boxes) if (b.id === id || b.does?.some((f) => f.id === id)) return { path, pick: { boxes: [b.id] } };
+  const w = l.wires.find((x) => rootOf(x.id) === id);
+  if (w) return { path, pick: { wire: w.id } };
+  for (const b of l.boxes) { const further = b.inside && standsAt(id, b.inside, [...path, b.id]); if (further) return further; }
+}
 function panel(what) {
   step(); // the field being left may go before it can say it was changed
+  if (wanted && design.opened) { const record = recordOf(what); showViews("drawing", { design: wanted, ...(record ? { record } : { in: path.at(-1) }) }); }
   const l = level();
   $("panel").replaceChildren(...(!what ? overview(l) : what.wire ? wirePanel(wireOf(what.wire)) : what.boxes.length > 1 ? several(what.boxes) : boxPanel(boxOf(what.boxes[0]), l)).flat().filter((n) => n != null));
 }
@@ -533,6 +546,12 @@ const left = await place.open().catch((e) => { failed = e; return null; });
 if (left && asked.has("in")) path = pathTo(asked.get("in"), left.drawing.top);
 take(left ? left.drawing : design);
 if (wanted && left) takeUp();
+if (left && asked.has("record")) { // picked in the other view
+  const at = standsAt(asked.get("record"));
+  if (at && !asking) { path = at.path; go(); pick(at.pick); } else if (!at) say("That one is not on the drawing.");
+  if (path.length) asked.set("in", path.at(-1));
+  history.replaceState(history.state, "", here());
+}
 if (wanted) { if (left) document.title = `${design.opened.name} · flo2`; else $("panel").replaceChildren(el("h2", { textContent: "Not opened" }), ...trouble(failed)); }
 else if (left) tellKept();
 else if (!viewOnly) pick({ boxes: [systemOf(design).id] }, true);

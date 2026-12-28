@@ -56,7 +56,43 @@ label input, label textarea, label select { font-size:15px; color:var(--ink); }
 .row { display:flex; gap:8px; align-items:end; }
 .row label { flex:1; margin:0; }
 
+/* The two views of a design, and the one with its records. */
+#views { display:flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+#views > * { padding:6px 12px; color:inherit; text-decoration:none; }
+#views [aria-current] { background:#24584a; font-weight:600; }
+#records { flex:1; position:relative; min-width:0; overflow:auto; padding:14px; overflow-wrap:anywhere; }
+#records h2 { margin-bottom:8px; }
+#waiting:not(:empty) { margin-bottom:18px; padding:14px 14px 8px; background:var(--side); border:1px solid var(--accent); border-radius:6px; }
+#tabs, #narrow { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center; }
+#tabs [aria-pressed=true], #tabs select.here { background:#24584a; border-color:var(--accent); }
+#tabs select, #narrow select { width:auto; margin:0; }
+#narrow input[type=search] { width:auto; flex:1 1 180px; margin:0; }
+#narrow label { display:flex; align-items:center; gap:8px; margin:0; font-size:15px; }
+#records input[type=checkbox] { width:18px; height:18px; margin:0; flex-shrink:0; }
+#ticked:empty { display:none; }
+#ticked { align-items:center; margin:0 0 12px; }
+#rows { list-style:none; margin:0; padding:0; }
+#rows li { display:flex; align-items:center; gap:10px; margin-bottom:6px; padding-left:10px; border:1px solid var(--line); border-radius:6px; background:#2f3432; }
+#rows li.here { border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent); }
+.record { display:flex; flex-direction:column; gap:2px; width:100%; text-align:left; }
+#rows .record { border:0; background:none; }
+.record .quiet, .record .fresh { font-size:13px; }
+.record .quiet:empty { display:none; }
+.fresh { color:var(--accent); }
+.bad { color:#f0a37a; font-weight:600; }
+.link { display:flex; gap:6px; align-items:stretch; margin-bottom:6px; }
+.list .link button { margin:0; }
+.list .link button:last-child { width:auto; }
+.note { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+#to-list { display:none; margin-bottom:12px; }
+body:has(#records:not([hidden])) #panel { width:min(460px,42%); }
+
 @media (max-width:760px) {
+  /* A phone shows the list, or the record that is open. */
+  body:has(#records:not([hidden])) #panel { display:none; width:auto; max-height:none; flex:1; border-top:0; }
+  body.one-open:has(#records:not([hidden])) #panel { display:block; }
+  body.one-open #records { display:none; }
+  #to-list { display:block; }
   #about label { flex-direction:column; gap:4px; }
   #about span { width:auto; padding:0; }
   #about textarea { flex:none; }

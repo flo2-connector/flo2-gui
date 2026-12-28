@@ -60,6 +60,23 @@ with to view, it is only looked at.
 again flo2's `drawing-table.ts`. The places are kept by flo2 beside the design, so
 moving a box is no change to the design.
 
+## A design's records
+
+`&view=records` beside `design` is the other view of the same design: its records by kind (`page/records.js`), only read. `&record=<id>` is the
+one that is open; in the drawing's address it names the thing to pick once the drawing is there.
+
+    GET /api/design-records/<id>                    200 { design: { name, id }, may_change, rows, more: [{ kind, count }], waiting: [{ id, kind, name, why }] }
+    GET /api/design-records/<id>/kind?kind=<kind>   200 { rows }          a kind that `more` counts
+    GET /api/design-records/<id>/find?words=<words> 200 { ids }           those that say all the words, in any of their texts
+    GET /api/design-records/<id>/record?id=<id>     200 { record: { id, kind, name, status?, withdrawn?, props, people, links, links_in_all } }
+    GET /api/design-records/<id>/history?id=<id>    200 { since, touches: [{ at, by, app?, tool, wrote }], touches_in_all }
+    400, 403, 404, 502, 503 { error }               `error` is a sentence for the person
+
+- A row is `{ id, kind, name, status?, withdrawn?, idea?, touched?: { at, by }, boxes?: [{ id, name }], failed? }`. `boxes` are the parts that carry it.
+- `why` is `question`, `decision` or `received`: a question put to this person, a decision that names them, a need another design sent.
+- A link is `{ type, out, id, kind, name, coverage?, note? }`; `out` says it goes from this record. The sentences for them are in `page/record-words.js`.
+- The history is flo2's log of writes, which begins on `since`. It says that a write named the record and whether it wrote it, never what it changed.
+
 ## Opening a hub
 
 `?hub=<the id of its own design, or its name>` opens a hub: its designs are the boxes, and nothing is changed or moved. `&in=<design>` is

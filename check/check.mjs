@@ -104,7 +104,125 @@ function hubFlo2() {
   window.fetch = async (url, o) => { asked.push({ url, method: o.method }); const body = answers[url]; return { status: body ? 200 : 404, ok: !!body, json: async () => body ?? { error: "There is no such hub among yours." } }; };
 }
 
+/* A flo2 with the records of one design, and the same design as a drawing. Its times are told from now. */
+function recordsFlo2() {
+  const ago = (hours) => new Date(Date.now() - hours * 3600e3).toISOString(), by = (hours, name = "Ann") => ({ touched: { at: ago(hours), by: name } }), tank = { id: "cmp:tank", name: "tank" };
+  const row = (id, kind, name, status, more = {}) => ({ id, kind, name, ...(status ? { status } : {}), ...more });
+  const rows = [
+    row("req:dry", "Requirement", "The beds never dry out", "accepted", { boxes: [tank, { id: "cmp:pump", name: "pump" }, { id: "cmp:bed", name: "bed" }, { id: "cmp:x", name: "hose" }], ...by(1) }),
+    row("req:quiet", "Requirement", "It is <b>quiet</b>", "proposed", by(400, "Bob")), row("req:old", "Requirement", "It has a bell", "accepted", { withdrawn: true, ...by(30) }), row("req:never", "Requirement", "Nobody touched this", "accepted"),
+    row("cap:fills", "Capability", "fills", "realized", { boxes: [tank], failed: true, ...by(2) }), row("cmp:tank", "Component", "tank", "in_progress"), row("ifc:water", "Interface", "water"),
+    row("dec:lid", "Decision", "A lid some day", "proposed", { idea: true }), row("dec:hose", "Decision", "Which hose?", "proposed"),
+    ...Array.from({ length: 230 }, (_, i) => row("con:c" + i, "Constraint", "Limit " + i)),
+  ];
+  const long = "Holds rain for a week. ".repeat(80) + "THE END";
+  const link = (type, out, id, kind, name, more = {}) => ({ type, out, id, kind, name, ...more });
+  const one = (id, kind, name, props, more = {}) => ({ record: { id, kind, name, props: { name, ...props }, ...(props.status ? { status: props.status } : {}), people: [], links: [], links_in_all: more.links?.length ?? 0, ...more } });
+  const at = "/api/design-records/abc", rec = (id) => `${at}/record?id=${encodeURIComponent(id)}`;
+  const box = (id, name, more = {}) => ({ id, kind: "part", name, text: "", purpose: "", does: [], x: 0, y: 0, inside: { boxes: [], wires: [] }, ...more });
+  const answers = {
+    [at]: { design: { name: "Watering", id: "abc" }, may_change: true, rows, more: [{ kind: "Verification", count: 2 }, { kind: "OddKind", count: 1 }], waiting: [{ id: "q:size", kind: "Question", name: "How large is the tank?", why: "question" }, { id: "dec:hose", kind: "Decision", name: "Which hose?", why: "decision" }] },
+    [at + "/kind?kind=Verification"]: { rows: [row("ver:week", "Verification", "A dry week", "failing", by(3)), row("ver:rain", "Verification", "A wet week", "passing")] },
+    [at + "/find?words=wilt"]: { ids: ["req:dry", "con:c7"] },
+    [rec("req:dry")]: one("req:dry", "Requirement", "The beds never dry out", { statement: long, rationale: "Plants wilt.", status: "accepted", priority: "high", provenance: "authored", kind: "functional", distinct_from: ["req:quiet"] }, {
+      people: [{ name: "Ann", as: "author" }, { name: "Bob", as: "approver", on: "2026-12-20" }],
+      links: [link("SATISFIES", false, "cap:fills", "Capability", "fills", { coverage: "partial", note: "So it is meant." }), ...Array.from({ length: 9 }, (_, i) => link("DEPENDS_ON", false, "dec:d" + i, "Decision", "Choice " + i)), link("ODD_LINK", true, "req:old", "Requirement", "It has a bell")],
+    }),
+    [rec("cap:fills")]: one("cap:fills", "Capability", "fills", { description: "Takes in rain.", status: "realized" }, { links: [link("SATISFIES", true, "req:dry", "Requirement", "The beds never dry out"), link("ALLOCATED_TO", true, "cmp:tank", "Component", "tank"), link("VERIFIES", false, "ver:week", "Verification", "A dry week")] }),
+    [rec("q:size")]: one("q:size", "Question", "How large is the tank?", { question: "How large is the tank?", status: "asked" }), [rec("ifc:water")]: one("ifc:water", "Interface", "water", { spec: "12 mm" }),
+    [`${at}/history?id=req%3Adry`]: { since: "2026-09-24", touches: [{ at: ago(1), by: "Ann", app: "claude-code", tool: "replace_text", wrote: true }, { at: ago(50), by: "Bob", tool: "create_edges", wrote: false }], touches_in_all: 2 },
+    "/api/drawings/abc": { design: { name: "Watering", id: "abc" }, may_move: true, not_drawn: [], parts_elsewhere: [], taken_out: [], waiting_for_a_chat: false, top: { boxes: [box("cmp:sys", "Watering", { inside: {
+      boxes: [box("cmp:tank", "tank", { text: "Takes in rain.", does: [{ id: "cap:fills", name: "fills", words: "Takes in rain." }] }), box("cmp:pump", "pump", { x: 420 }), box("cmp:bed", "bed", { x: 840 })],
+      wires: ["cmp:pump", "cmp:bed"].map((to, i) => ({ id: i ? "ifc:water#2" : "ifc:water", from: "cmp:tank", to, name: "water", text: "", about: "", details: "", way: "from", flow: "forward", offers: "from" })) } })], wires: [] } },
+    "/api/designs": { designs: [{ name: "Watering", graphId: "abc" }] }, "/api/hubs": { hubs: [] },
+  };
+  window.asked = []; window.copied = [];
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { copied.push(t); } } });
+  window.Clerk = { load: async () => {}, session: { getToken: async () => "tok" } };
+  window.fetch = async (url, o) => { asked.push(url); const body = answers[url]; return { status: body ? 200 : 404, ok: !!body, json: async () => body ?? { error: "There is no such record." } }; };
+}
+
 const parts = {
+  /* A design's records by kind, one of them opened, and the way to the drawing and back. */
+  async records(b, check) {
+    const mock = `(${recordsFlo2})()`, open = (more = "", how = {}) => b.open({ design: "abc", more: "&view=records" + more, before: mock, ...how });
+    const names = () => b.run("[...document.querySelectorAll('#rows .record span:first-child')].map((e)=>e.textContent)"), row = (name) => b.run(`[...document.querySelectorAll('#rows li')].find((e)=>e.querySelector('.record span').textContent===${JSON.stringify(name)})?.innerText`);
+    const says = () => b.run("document.querySelector('#panel').innerText"), pickRow = (name) => b.run(`[...document.querySelectorAll('#rows .record')].find((e)=>e.firstChild.textContent===${JSON.stringify(name)}).click()`);
+    const isOpen = async (name) => { if (!(await opened(name))) throw new Error(name + " did not open"); }, opened = (name) => b.until(`document.querySelector('#panel h2')?.textContent===${JSON.stringify(name)}`), where = () => b.run("location.search");
+    await open(); await b.until("document.querySelector('#rows li')");
+    check("the list opens on the requirements, the last touched first, and what was withdrawn is not in it", plain(await names()) === plain(["The beds never dry out", "It is <b>quiet</b>", "Nobody touched this"]), plain(await names()));
+    check("each kind has its count", /Requirements 3.*Capabilities 1.*Components 1.*Interfaces 1.*Constraints 230.*Decisions 2/s.test(await b.run("document.querySelector('#tabs').innerText.replace(/\\n/g,' ')")), await b.text("#tabs"));
+    check("a row says its status, what carries it, and who touched it", /accepted · carried by tank, pump, 2 more/.test(await row("The beds never dry out")) && /Last touched .* by Ann/.test(await row("The beds never dry out")), await row("The beds never dry out"));
+    check("what was touched today stands out, and what flo2 has no write of says nothing", (await b.run("document.querySelectorAll('#rows .fresh').length")) === 1 && !/touched/.test((await row("Nobody touched this")).replace("Nobody touched this", "")));
+    check("what waits for the person comes first", /Waiting for you/.test(await b.text("#waiting")) && plain(await b.run("[...document.querySelectorAll('#waiting button')].map((e)=>e.innerText.split('\\n'))")) === plain([["How large is the tank?", "A question for you"], ["Which hose?", "A decision that names you"]]), await b.text("#waiting"));
+    await b.shot("8-records");
+    await b.press("#narrow label input");
+    check("what was withdrawn comes back on asking, and says so", (await names()).includes("It has a bell") && /^It has a bell\s+withdrawn/.test(await row("It has a bell")), await row("It has a bell"));
+    await b.press("#narrow label input");
+    await b.run("(()=>{const s=document.querySelector('#narrow select');s.value='proposed';s.dispatchEvent(new Event('change'))})()");
+    check("a status narrows it", plain(await names()) === plain(["It is <b>quiet</b>"]), plain(await names()));
+    await b.run("(()=>{const s=document.querySelector('#narrow select');s.value='';s.dispatchEvent(new Event('change'))})()");
+    await b.press("#narrow input[type=search]"); await b.type("Quiet");
+    check("words find a name at once", plain(await names()) === plain(["It is <b>quiet</b>"]));
+    await b.run("document.activeElement.select()"); await b.type("wilt");
+    check("and what stands only inside a text once flo2 has found it, in every kind", await b.until("document.querySelectorAll('#rows li').length===1") && plain(await names()) === plain(["The beds never dry out"]) && /Constraints 1/.test(await b.text("#tabs")), plain(await names()) + await b.text("#tabs"));
+    await b.run("document.activeElement.select()"); await b.type("zzz");
+    check("nothing found is said", await b.until("/Nothing here fits/.test(document.querySelector('#records').innerText)"));
+    await b.run("(()=>{const s=document.querySelector('#narrow input');s.value='';s.dispatchEvent(new Event('input'))})()");
+    await b.button("Constraints 230");
+    check("a long list shows its beginning, and all of it on asking", (await names()).length === 200); await b.button("Show all 230"); check("all 230", (await names()).length === 230);
+    await b.button("Capabilities 1"); check("a failed test shows on what was tested", /built · done by tank · a test of it failed/.test(await row("fills")), await row("fills"));
+    await b.button("Decisions 2"); check("an idea is told apart from an open decision", /idea/.test(await row("A lid some day")) && /proposed/.test(await row("Which hose?")));
+    check("the other kinds are under More", plain(await b.run("[...document.querySelector('#tabs select').options].map((o)=>o.textContent)")) === plain(["More", "Tests and checks (2)", "OddKind (1)"]));
+    await b.run("(()=>{const s=document.querySelector('#tabs select');s.value='Verification';s.dispatchEvent(new Event('change'))})()");
+    check("and are read when they are asked for", await b.until("document.querySelectorAll('#rows li').length===2") && /failed/.test(await row("A dry week")), plain(await names()));
+    await b.button("Requirements 3");
+
+    await pickRow("The beds never dry out"); check("a record opens beside the list", await opened("The beds never dry out") && (await names()).length === 3, await says());
+    const text = await says();
+    check("with its status, its texts and who decided", /Requirement · accepted/.test(text) && /Why\s+Plants wilt/.test(text) && /Decided by Bob, .*2026\s+Written by Ann/s.test(text), text);
+    check("a long text starts with its beginning", !/THE END/.test(text)); await b.button("Show all"); check("and is shown whole on asking", /THE END/.test(await says()));
+    check("its links are sentences", /Met by\s+fills\s+Capability · in part\s+So it is meant/.test(text) && /What rests on it\s+Choice 0/.test(text) && !/Choice 8/.test(text), text);
+    check("one the page has no words for is shown all the same", /Odd link\s+It has a bell\s+Requirement · withdrawn/.test(text), text);
+    await b.button("Show all 9"); check("many links are shown on asking", /Choice 8/.test(await says()));
+    await b.run("[...document.querySelectorAll('#panel summary')].forEach((s)=>s.click())");
+    check("the rest of what is recorded is there on asking", /Priority\s+high/.test(await says()) && !/provenance|authored/i.test(await says()), await says());
+    check("its history says who, when, with what, and what flo2 does not know", await b.until("/with Claude Code: words changed/.test(document.querySelector('#history').innerText)") && /Bob: linked, or named/.test(await says()) && /not what each write changed/.test(await says()), await b.text("#history"));
+    check("no id is on show", !/\b(req|cap|cmp|dec|ver|con|ifc|q):\w/.test(await b.run("document.body.innerText")), (await b.run("document.body.innerText")).match(/\b(req|cap|cmp|dec|ver|con|ifc|q):\w+/)?.[0]);
+    await b.shot("8-record");
+    await b.button("Copy a reference"); await b.press("[aria-label='Copy a reference to this link']");
+    check("a reference names the design, its address and the record; a link its kind and two ends; neither its text", plain(await b.run("copied")) === plain(['In my flo2 design "Watering" (https://api.flo2.io/g/abc/mcp):\nreq:dry', 'In my flo2 design "Watering" (https://api.flo2.io/g/abc/mcp):\nSATISFIES from cap:fills to req:dry']), plain(await b.run("copied")));
+    await b.run("[...document.querySelectorAll('#rows input')].slice(1).forEach((x)=>x.click())"); await b.press("#ticked button");
+    check("several are ticked and copied together", (await b.run("copied.at(-1)")) === 'In my flo2 design "Watering" (https://api.flo2.io/g/abc/mcp):\nreq:quiet\nreq:never', await b.run("copied.at(-1)"));
+    await b.run("[...document.querySelectorAll('#panel .record')][0].click()");
+    check("a link leads on to the record it names", await opened("fills") && /record=cap%3Afills/.test(await where()), await where());
+    await b.stepBack(); check("and Back leads back", await opened("The beds never dry out"));
+    await b.stepBack(); check("and to the list with none open", await opened("Details") && !/record=/.test(await where()));
+
+    /* the two views */
+    await b.led(() => b.link("Drawing")); check("the drawing is the other view", (await b.run("page.design.opened.name")) === "Watering" && (await b.text("#views [aria-current]")) === "Drawing");
+    await b.into("cmp:sys"); await b.click(await b.where("cmp:tank"));
+    await b.led(() => b.link("Records")); check("what is picked there is open here", await opened("Not opened") && /record=cmp%3Atank/.test(await where()), await where());
+    await open("&record=cap:fills"); await isOpen("fills"); await b.led(() => b.link("Drawing"));
+    check("what a part does, picked here, is that part there", (await b.run("page.path.join()+' '+page.drawing.picked.boxes.join()")) === "cmp:sys cmp:tank" && !/record=/.test(await where()), await b.run("page.path.join()") + await where());
+    await open("&record=ifc:water"); await isOpen("water"); await b.led(() => b.link("Drawing")); check("and an interface is its wire", (await b.run("page.drawing.picked.wire")) === "ifc:water");
+    await b.led(() => b.link("Records")); check("and back it is that interface again", await opened("water"));
+    await open("&record=req:dry"); check("an address opens its record, with its kind in the list", await opened("The beds never dry out") && (await b.text("#tabs [aria-pressed=true]")) === "Requirements 3");
+    await open("&record=req:gone"); check("one that is not there is said", await opened("Not opened") && /no such record/.test(await says()), await says());
+    await b.open({ design: "none", more: "&view=records", before: mock }); check("and so is a design that is not theirs", await opened("Not opened") && !/Reading/.test(await b.text("#records")), await says());
+    if (b.phones) {
+      await open("", { width: 390, height: 780, scale: 3, phone: true }); await b.until("document.querySelector('#rows li')");
+      const seen = (id) => b.run(`document.querySelector('${id}').getBoundingClientRect().height>0`), wide = () => b.run("document.documentElement.scrollWidth<=innerWidth && document.querySelector('#records').scrollWidth<=document.querySelector('#records').clientWidth+1");
+      check("on a phone the list has the whole width, and nothing runs out of it", (await seen("#records")) && !(await seen("#panel")) && await wide());
+      await b.shot("8-records-phone");
+      await b.run("document.querySelector('#rows .record').scrollIntoView({block:'center'})"); await b.tap(await b.middle("#rows .record"));
+      check("a tap opens the record over it", await opened("The beds never dry out") && (await seen("#panel")) && !(await seen("#records")));
+      await b.shot("8-record-phone");
+      await b.stepBack(); check("Back is the list again", (await seen("#records")) && !(await seen("#panel")));
+      await b.tap(await b.middle("#rows .record")); await isOpen("The beds never dry out"); await b.tap(await b.middle("#to-list")); check("and so is its own button", await b.until("document.querySelector('#records').getBoundingClientRect().height>0"));
+    }
+    check("only what was refused on purpose is an error", b.troubles.every((t) => /404/.test(t)), b.troubles.join(" | "));
+  },
   /* A person starts with nothing and draws a design by hand. */
   async draw(b, check) {
     await b.open();
