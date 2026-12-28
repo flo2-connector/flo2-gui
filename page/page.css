@@ -82,8 +82,19 @@ label input, label textarea, label select { font-size:15px; color:var(--ink); }
 .bad { color:#f0a37a; font-weight:600; }
 .link { display:flex; gap:6px; align-items:stretch; margin-bottom:6px; }
 .list .link button { margin:0; }
-.list .link button:last-child { width:auto; }
+.list .link button:not(.record) { width:auto; flex-shrink:0; }
 .note { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+/* What was built and tested, entered on a record. */
+#entering { margin:14px 0; padding:0 12px; background:var(--bg); border:1px solid var(--line); border-radius:6px; }
+#entering .main { background:#24584a; border-color:var(--accent); font-weight:600; }
+.entering h3, .asks:first-child { margin-top:12px; }
+.came { display:flex; gap:8px; margin:0 0 12px; }
+.came label { flex:1; display:flex; align-items:center; gap:10px; margin:0; padding:9px 11px; border:1px solid var(--line); border-radius:6px; background:#2f3432; color:var(--ink); font-size:15px; cursor:pointer; }
+.came label:has(:checked) { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+.came input { display:inline-block; width:18px; height:18px; margin:0; flex-shrink:0; }
+.asks { margin-bottom:14px; }
+.asks p { margin:0 0 8px; }
+.list .asks button { width:auto; margin:0; }
 #to-list { display:none; margin-bottom:12px; }
 body:has(#records:not([hidden])) #panel { width:min(460px,42%); }
 

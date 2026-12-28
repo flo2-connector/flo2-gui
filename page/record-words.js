@@ -17,6 +17,11 @@ const plain = (word) => word.replace(/_/g, " ");
 const STATUS = { in_progress: "being built", realized: "built", passing: "passed", failing: "failed", asked: "not answered yet" };
 export const statusOf = (r) => (r.idea ? "idea" : r.status ? STATUS[r.status] ?? plain(r.status) : "");
 
+/* How a test was done, as a person picks it, the usual one first. */
+export const HOW = [["test", "Tried it out"], ["measurement", "Measured it"], ["inspection", "Looked it over"], ["observation", "Watched it in use"], ["demonstration", "Showed it at work"], ["analysis", "Worked it out"], ["simulation", "Simulated it"], ["review", "Had it reviewed"]];
+/* What came of a test, in a line. */
+export const resultOf = ({ status, on, out }, day) => [status ? STATUS[status] ?? plain(status) : "no result yet", on && /^\d{4}-\d\d-\d\d/.test(on) ? day(`${on.slice(0, 10)}T12:00`) : "", out ? `“${out.length > 200 ? `${out.slice(0, 200).trimEnd()}…` : out}”` : ""].filter(Boolean).join(" · ");
+
 /* The texts of a record in the order they are read; the first is what it says, and stands without a heading. */
 const TEXTS = [["statement"], ["decision"], ["description"], ["purpose"], ["summary"], ["intent"], ["objective", "What it is to reach"], ["chose", "What was chosen"], ["answer", "The answer"], ["findings", "What came out"], ["rationale", "Why"],
   ["alternatives", "What else was looked at"], ["value", "Value"], ["spec", "Details"], ["evidence", "What it rests on"], ["context_setter", "What it is about"], ["source", "Where it comes from"]];

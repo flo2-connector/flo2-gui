@@ -142,7 +142,139 @@ function recordsFlo2() {
   window.fetch = async (url, o) => { asked.push(url); const body = answers[url]; return { status: body ? 200 : 404, ok: !!body, json: async () => body ?? { error: "There is no such record." } }; };
 }
 
+/* A flo2 that keeps what is entered on a record, as flo2's own tests say it does. `window.next` says what becomes of the next thing sent. */
+function enteredFlo2(may) {
+  const at = "/api/design-records/abc", kept = [], done = new Set(); let n = 0;
+  const cap = { status: "planned", proof: { made: [], tests: [], needs: [{ id: "req:dry", name: "The beds never dry out" }, { id: "req:quiet", name: "It is quiet", coverage: "planned" }] } };
+  const follows = () => { const { made, tests } = cap.proof, count = tests.filter((t) => ["passing", "failing"].includes(t.status)); cap.status = !made.length ? "planned" : count.length && count.every((t) => t.status === "passing") ? "verified" : "realized"; };
+  const record = () => ({ id: "cap:fills", kind: "Capability", name: "fills", status: cap.status, props: { name: "fills", description: "Takes in rain.", status: cap.status }, people: [], links_in_all: 0, proof: structuredClone(cap.proof),
+    links: [...cap.proof.made.map((m) => ({ type: "REALIZES", out: false, id: m.id, kind: "Artifact", name: m.name })), ...cap.proof.tests.map((t) => ({ type: "VERIFIES", out: false, id: t.id, kind: "Verification", name: t.name })), ...cap.proof.needs.map((x) => ({ type: "SATISFIES", out: true, id: x.id, kind: "Requirement", name: x.name, coverage: x.coverage }))] });
+  const thing = (t) => { if (t.id) { const had = cap.proof.made.find((m) => m.id === t.id); if (!had) cap.proof.made.unshift({ id: t.id, name: "An older tank" }); } else cap.proof.made.unshift({ id: "art:" + ++n, name: t.name, on: t.on }); };
+  const acts = {
+    built(b) { if (!b.thing.id && !b.thing.name.trim()) return "Say what was made."; thing(b.thing); },
+    tested(b) { if (b.passed === undefined) return "Say whether it passed or failed."; thing(b.thing); const status = b.passed ? "passing" : "failing", now = { status, on: b.on, ...(b.out ? { out: b.out } : {}), mark: "m" + ++n };
+      const had = cap.proof.tests.find((t) => t.id === b.test.id); if (had) { delete had.out; Object.assign(had, now); } else cap.proof.tests.unshift({ id: "ver:" + n, name: b.test.did, ...now }); },
+    meets(b) { cap.proof.needs.find((x) => x.id === b.need).coverage = b.much; },
+    "take-back"() { cap.proof = kept.pop(); },
+  };
+  window.asked = []; window.sent = []; window.files = ["photo.jpg", "plan.pdf"]; window.next = "";
+  window.Clerk = { load: async () => {}, session: { getToken: async () => (window.next === "signed out" ? null : "tok") } };
+  const answer = (status, body) => ({ status, ok: status < 300, json: async () => body });
+  window.fetch = async (url, o) => {
+    asked.push(url);
+    if (o.method === "PUT") { sent.push({ file: decodeURIComponent(url.split("/").pop()), size: o.body.size }); files.push(decodeURIComponent(url.split("/").pop())); return answer(201, {}); }
+    if (o.method === "POST") {
+      const act = url.split("/").pop(), b = JSON.parse(o.body), what = window.next; window.next = "";
+      sent.push({ act, ...b });
+      if (what === "clash") { const t = cap.proof.tests[0]; Object.assign(t, { status: "failing", on: "2026-12-20", out: "It froze.", mark: "theirs" }); follows(); return answer(409, { error: "Somebody else entered something about this test since you opened it. Nothing of yours is saved.", clash: { what: "result", name: t.name, now: { status: t.status, on: t.on, out: t.out }, mark: t.mark } }); }
+      if (what === "refused") return answer(400, { error: "A chat has taken this up already, so it stays." });
+      if (!done.has(act + b.save)) { const was = structuredClone(cap.proof), no = acts[act](b); if (no) return answer(400, { error: no }); if (act !== "take-back") kept.push(was); done.add(act + b.save); follows(); }
+      if (what === "lost") throw new TypeError("the connection was lost");
+      return answer(200, { said: act === "take-back" ? ["Taken back."] : [`Entered: ${act}.`], record: record() });
+    }
+    const row = (id, kind, name, status) => ({ id, kind, name, status });
+    const said = { [at]: { design: { name: "Watering", id: "abc" }, may_change: may, rows: [row("req:dry", "Requirement", "The beds never dry out", "accepted"), row("cap:fills", "Capability", "fills", cap.status), row("cap:pours", "Capability", "pours", "planned")], more: [{ kind: "Artifact", count: 1 }], waiting: [] },
+      [at + "/kind?kind=Artifact"]: { rows: [{ id: "art:old", kind: "Artifact", name: "An older tank", status: "realized" }] },
+      [at + "/record?id=cap%3Afills"]: { record: record() }, [at + "/record?id=cap%3Apours"]: { record: { id: "cap:pours", kind: "Capability", name: "pours", status: "planned", props: { name: "pours" }, people: [], links: [], links_in_all: 0, proof: { made: [], tests: [], needs: [] } } },
+      "/api/files/abc": { files: [...files.map((name) => ({ name })), { name: "the record itself", record: true }] } }[url];
+    return said ? answer(200, structuredClone(said)) : answer(404, { error: "There is no such record." });
+  };
+}
+
 const parts = {
+  /* What was built and tested, entered on a capability's record, and its status that follows. */
+  async entering(b, check) {
+    let page; const open = async (may = true, how = {}) => { page = await b.open({ design: "abc", more: "&view=records&record=cap:fills", before: `(${enteredFlo2})(${may})`, ...how }); await b.until("document.querySelector('#panel h2')?.textContent==='fills'"); };
+    const says = () => b.run("document.querySelector('#panel').innerText"), part = () => b.run("document.querySelector('#entering').innerText"), sent = () => b.run("sent.at(-1)"), row = () => b.run("[...document.querySelectorAll('#rows li')].find((e)=>/^fills/.test(e.innerText)).innerText");
+    const form = () => b.run("!!document.querySelector('form.entering')"), closed = () => b.until("!document.querySelector('form.entering')"), field = (words) => page.locator("form.entering label", { hasText: words }).locator("input, textarea, select").first();
+    const write = async (words, text) => { await field(words).click(); await b.type(text); }, wait = (words) => b.until(`document.querySelector('#panel').innerText.includes(${JSON.stringify(words)})`);
+    await open();
+    check("a capability asks what was built and what was tested", /It was built\s+It was tested/.test(await part()) && /Capability · planned/.test(await says()), await says());
+    await b.button("It was built");
+    check("the first field is ready to type in", await b.run("document.activeElement===document.querySelector('form.entering input')"));
+    await b.button("Save"); check("what is missing is asked for, and the form stays", await wait("Say what was made.") && await form());
+    await write("What was made", "first tank"); check("each letter stays in it", (await field("What was made").inputValue()) === "first tank");
+    await write("About it", "Tin.\nFour litres."); await field("When it was made").fill("2026-12-01");
+    await b.shot("11-built");
+    await b.button("Save"); await closed();
+    check("what is sent is what was typed", plain((({ act, id, thing }) => ({ act, id, thing }))(await sent())) === plain({ act: "built", id: "cap:fills", thing: { name: "first tank", on: "2026-12-01", words: "Tin.\nFour litres." } }), plain(await sent()));
+    check("the status follows at once, on the record and in the list", /Capability · built/.test(await says()) && await b.until("/^fills\\s+built/.test([...document.querySelectorAll('#rows li')].find((e)=>/^fills/.test(e.innerText))?.innerText)"), await row());
+    check("the thing is among its links, with its day", /first tank\s+.*Dec 1, 2026/s.test(await says()), await says());
+    check("nothing is asked of a requirement before a test passed", !/meet this requirement/.test(await part()));
+
+    await b.button("It was tested");
+    check("passed and failed weigh the same, and neither is picked", await b.run("(()=>{const l=[...document.querySelectorAll('.came label')].map((x)=>x.getBoundingClientRect());return Math.abs(l[0].width-l[1].width)<1&&l[0].height===l[1].height&&!document.querySelector('.came input:checked')})()"));
+    check("what was made is there to pick", plain(await field("What was tested").evaluate((s) => [...s.options].map((o) => o.textContent))) === plain(["first tank", "Something that is not in the list"]));
+    await write("What was done", "Left it a week."); await field("How").selectOption("observation"); await write("What came out", "Dry on day five."); await field("When it was tested").fill("2026-12-08");
+    await b.button("Save"); check("whether it passed is asked", await wait("Say whether it passed or failed."));
+    await page.locator(".came label", { hasText: "It failed" }).click(); await b.shot("11-tested");
+    await b.button("Save"); await closed();
+    const t = await sent(); check("the test is sent with how, when and what came out", plain([t.thing, t.test, t.on, t.out, t.passed]) === plain([{ id: "art:1" }, { did: "Left it a week.", how: "observation" }, "2026-12-08", "Dry on day five.", false]), plain(t));
+    check("a failed test is said, and leaves it built", /Capability · built · a test of it failed/.test(await says()) && /failed · Dec 8, 2026 · “Dry on day five\.”/.test(await says()), await says());
+
+    await b.button("Test again");
+    check("done again, a test is not described again", /The same test, done again\s/.test(await part()) && /Left it a week\./.test(await part()) && !(await field("What was done").count()), await part());
+    await field("What was tested").selectOption({ label: "Something that is not in the list" }); await write("Its name", "an older TANK");
+    check("a thing the design has already is known by its name", await wait("The design has this already") && !(await field("When it was made").isVisible()));
+    await page.locator(".came label", { hasText: "It passed" }).click(); await b.button("Save"); await closed();
+    check("and is linked, and the test keeps being the one it was", plain([(await sent()).thing, (await sent()).test]) === plain([{ id: "art:old" }, { id: "ver:2", mark: "m2" }]), plain(await sent()));
+    check("a test that passed makes it verified", /Capability · verified/.test(await says()) && !/a test of it failed/.test(await says()), await says());
+    check("and asks of each requirement how far it is met", (await part()).match(/Does it meet this requirement\?/g)?.length === 2 && /The beds never dry out/.test(await part()), await part());
+    await b.shot("11-meets");
+    await b.button("Yes, in full"); await b.until("(document.querySelector('#entering').innerText.match(/Does it meet/g)||[]).length===1");
+    check("the answer goes with what the design said before", plain([(await sent()).need, (await sent()).was, (await sent()).much]) === plain(["req:dry", "", "full"]), plain(await sent()));
+    await b.button("Not to say"); check("not to say is an answer, and sends nothing", !/Does it meet/.test(await part()) && (await sent()).need === "req:dry");
+
+    /* taken back */
+    check("what was entered is listed, the last first", (await part()).match(/Entered: \w+/g)?.join() === "Entered: meets,Entered: tested,Entered: tested,Entered: built", await part());
+    const last = (await sent()).save; await b.button("Take back"); await b.until("(document.querySelector('#entering').innerText.match(/Entered: /g)||[]).length===3");
+    check("the last is taken back by itself", plain([(await sent()).act, (await sent()).save]) === plain(["take-back", last]) && /Does it meet/.test(await part()), await part());
+    await b.run("next='refused'"); await b.button("Take back"); check("what cannot be taken back says why, and stays", await wait("A chat has taken this up already") && (await part()).match(/Entered: /g).length === 3);
+
+    /* somebody else meanwhile */
+    await b.button("Test again"); await write("What came out", "Held."); await page.locator(".came label", { hasText: "It passed" }).click();
+    await b.run("next='clash'"); await b.button("Save");
+    check("somebody else's result meanwhile is shown beside", await wait("Theirs: failed · Dec 20, 2026 · “It froze.”") && (await field("What came out").inputValue()) === "Held.", await part());
+    await b.shot("11-clash");
+    await b.button("Mine stands"); await closed(); check("and mine stands on the person's word only", (await sent()).test.mark === "theirs" && (await sent()).out === "Held." && /“Held\.”/.test(await says()), plain(await sent()));
+    await b.button("Test again"); await page.locator(".came label", { hasText: "It passed" }).click(); await b.run("next='clash'"); await b.button("Save"); await wait("Theirs:");
+    const many = await b.run("sent.length"); await b.button("Theirs stands"); check("or theirs does, and nothing more is sent", await closed() && await wait("It froze.") && (await b.run("sent.length")) === many, await says());
+
+    /* an answer that never came */
+    await b.button("It was built"); await write("What was made", "third tank"); await b.run("next='lost'"); await b.button("Save");
+    check("an answer that never came is said, and what was typed can't be changed", await wait("it is not known whether this was saved") && await field("What was made").isDisabled(), await part());
+    const first = await sent(); await b.button("Save again"); await closed();
+    check("the very same is sent again, and stands there once", plain(await sent()) === plain(first) && (await b.run("[...document.querySelectorAll('#panel .record')].filter((e)=>/third tank/.test(e.innerText)).length")) === 1, plain([first, await sent()]));
+
+    /* a photo */
+    await b.button("It was built"); await write("What was made", "fourth tank"); await b.until("document.querySelectorAll('form.entering select option').length===3");
+    await field("A file or photo").setInputFiles({ name: "photo.jpg", mimeType: "image/jpeg", buffer: Buffer.from("a picture") });
+    await b.run("next='lost'"); await b.button("Save"); await wait("it is not known"); await b.button("Save again"); await closed();
+    const files = await b.run("sent.filter((x)=>x.file&&!x.act)"); check("a photo goes along under a name that is free, and once", plain(files) === plain([{ file: "photo 2.jpg", size: 9 }]) && (await sent()).file === "photo 2.jpg", plain(files) + plain(await sent()));
+    await b.button("It was built"); await write("What was made", "fifth tank"); await b.until("document.querySelectorAll('form.entering select option').length===4"); await field("Or a file the design has").selectOption("plan.pdf"); await b.button("Save"); await closed();
+    check("or one that the design has", (await sent()).file === "plan.pdf" && (await b.run("sent.filter((x)=>x.file&&!x.act).length")) === 1);
+
+    /* begun and not saved */
+    await b.button("It was tested"); await write("What was done", "Half a sen");
+    await b.run("[...document.querySelectorAll('#rows .record')].find((e)=>/^pours/.test(e.innerText)).click()"); await b.until("document.querySelector('#panel h2').textContent==='pours'");
+    check("another record has its own", !(await form())); await b.stepBack(); await b.until("document.querySelector('#panel h2').textContent==='fills'");
+    check("a form begun is still there on coming back", (await form()) && (await field("What was done").inputValue()) === "Half a sen");
+    await b.run("next='signed out'"); await b.button("Save"); check("signed out is said, with the way in", await wait("you are not signed in") && await b.run("[...document.querySelectorAll('form.entering button')].some((x)=>x.textContent==='Sign in')"));
+    await b.reload(); await b.until("document.querySelector('form.entering')"); check("and what was typed is there again after it", (await field("What was done").inputValue()) === "Half a sen", await part());
+    await b.button("Cancel"); check("Cancel leaves nothing", !(await form()) && /It was built/.test(await part()));
+    check("no id is on show", !/\b(req|cap|art|ver):\w/.test(await b.run("document.body.innerText")));
+
+    await open(false); check("who may only view it sees no buttons", !(await b.run("document.querySelector('#entering')")) && /Takes in rain/.test(await says()), await says());
+    if (b.phones) {
+      await open(true, { width: 390, height: 780, scale: 3, phone: true });
+      await b.tap(await b.middle("#entering button")); await b.tap(await b.middle("form.entering input")); await b.type("tank"); await b.shot("11-built-phone");
+      check("on a phone the form has the width, and nothing runs out of it", await b.run("document.documentElement.scrollWidth<=innerWidth&&document.querySelector('#panel').scrollWidth<=document.querySelector('#panel').clientWidth+1&&document.querySelector('form.entering input').getBoundingClientRect().width>250"));
+      await b.tap(await b.middle("form.entering .main")); check("and a tap saves it", await closed() && /built/.test(await says()));
+      await b.run("[...document.querySelectorAll('#entering button')].find((x)=>x.textContent==='It was tested').click()"); await b.shot("11-tested-phone");
+      check("a finger finds passed and failed", await b.run("[...document.querySelectorAll('.came label')].every((l)=>l.getBoundingClientRect().height>=40)"));
+    }
+    check("only what was refused on purpose is an error", b.troubles.every((t) => /40[049]/.test(t)), b.troubles.join(" | "));
+  },
   /* A design's records by kind, one of them opened, and the way to the drawing and back. */
   async records(b, check) {
     const mock = `(${recordsFlo2})()`, open = (more = "", how = {}) => b.open({ design: "abc", more: "&view=records" + more, before: mock, ...how });
@@ -897,11 +1029,11 @@ const parts = {
     check("in both directions", (await trail()) === "Ann's", await trail());
     if (b.phones) {
       await b.open({ hub: "own", width: 390, height: 780, scale: 3, phone: true, before: `(${hubFlo2})()` });
-      const at = await b.where("town"); await b.tap(at); await b.tap(at); await sleep(150);
+      await b.twice(await b.where("town"));
       check("on a phone, two taps look inside", (await trail()) === "River›Town", await trail());
       await b.shot("9-hub-phone");
-      const mill = await b.where("mill"); await sleep(450); await b.tap(mill); await b.tap(mill); await sleep(150);
-      await b.led(async () => { const g = await b.where("gear"); await sleep(450); await b.tap(g); await b.tap(g); });
+      const mill = await b.where("mill"); await sleep(450); await b.twice(mill);
+      await b.led(async () => { const g = await b.where("gear"); await sleep(450); await b.twice(g); });
       check("and on into a design, with the way back", (await trail()) === "River›Town›Mill›Gear", await trail());
     }
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
@@ -1005,8 +1137,14 @@ const parts = {
     check("a tap shows a box's details, and they cannot be changed", await b.run("document.querySelector('#panel input').value==='tank' && document.querySelector('#panel input').readOnly"));
     await b.shot("3-phone");
     check("and the page says that a phone cannot", /not change it/.test(await b.text("#kept")), await b.text("#kept"));
-    const p = await b.where("pump"); await b.tap(p); await b.tap(p); await sleep(150);
+    const p = await b.where("pump"); await b.twice(p);
     check("two taps look inside", (await b.run("page.path.join()")) === "sys,pump");
+    if (b.fingers) { // Playwright's WebKit makes the second tap only once the page is done with the first
+      await b.press("#trail button:nth-of-type(2)"); await sleep(450);
+      await b.run("(()=>{const busy=()=>{for(const t=Date.now();Date.now()-t<600;);};window.stopBusy=()=>document.removeEventListener('pointerup',busy);document.addEventListener('pointerup',busy)})()");
+      await b.twice(await b.where("pump")); const inside = await b.until("page.path.join()==='sys,pump'", 3000); await b.run("stopBusy()");
+      check("and so they do on a phone that is slow to answer the first", inside, await b.run("page.path.join()"));
+    }
     await b.press("#trail button:nth-of-type(2)");
     check("and the path at the top leads back up", (await b.run("page.path.join()")) === "sys", await b.run("page.path.join()"));
     const o1 = await b.run("page.drawing.offset"), z1 = await b.run("page.drawing.zoom");

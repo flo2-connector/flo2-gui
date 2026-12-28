@@ -18,7 +18,7 @@ The page at flo2.io where a person sees, starts and changes a design as boxes an
 story's parts on the same page later, so nothing about designs goes in the drawing part.
 
 - `page/`: the page. Plain files, no build step. `start.js` picks one of four by the address: `page.js`, a design and the drawing in this
-  browser; `records.js` (`&view=records`), the same design as its records, only to read, with its words in `record-words.js`; `hub.js`, a hub whose designs are the boxes, only to look at, with its words in `hubs.js`; or `story.js` (`?story`), a first look
+  browser; `records.js` (`&view=records`), the same design as its records, with its words in `record-words.js` and what is entered there, built and tested, in `entering.js`; `hub.js`, a hub whose designs are the boxes, only to look at, with its words in `hubs.js`; or `story.js` (`?story`), a first look
   at how a story is told, only to look at, with its words and rules in `stories.js` and the made-up story it shows in `made-up-story.js`.
   `common.js` holds what they share, the trail among it. `drawing.js` is the only file that touches the library that draws, and knows
   nothing of designs. `designs.js` holds the names and rules of designs. `keep-in-browser.js` is the first place a drawing is

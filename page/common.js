@@ -3,7 +3,7 @@
 import { myDesigns, myHubs, signIn } from "./flo2.js";
 
 export const $ = (id) => document.getElementById(id);
-export const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.flat().filter((k) => k != null)); return n; };
+export const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.flat(Infinity).filter((k) => k != null)); return n; };
 export const button = (textContent, onclick, more) => el("button", { type: "button", textContent, onclick, ...more });
 export const list = (items) => el("ul", { className: "list" }, items.map((b) => el("li", {}, b)));
 export const viewOnly = matchMedia("(pointer: coarse) and (hover: none)").matches; // a design is edited on a computer and viewed on a phone

@@ -39,7 +39,7 @@ try {
   const [reflow2, core] = await Promise.all([engine(REFLOW2_BIN, roots.reflow2), engine(CORE_BIN, roots.core)]);
   for (const on of ["reflow2", "flo2-core"]) {
     const { p: gateway } = await run("node", ["src/index.ts"], {
-      FLO2_ENV: "development", FLO2_RESOURCE_URI: RESOURCE, FLO2_OAUTH_ISSUER: "https://issuer.example", FLO2_PORT: String(GATEWAY), DATABASE_URL, FLO2_DRAWING_PAGE: "on", FLO2_NEW_DESIGNS_ENGINE: on,
+      FLO2_ENV: "development", FLO2_RESOURCE_URI: RESOURCE, FLO2_OAUTH_ISSUER: "https://issuer.example", FLO2_PORT: String(GATEWAY), DATABASE_URL, FLO2_DRAWING_PAGE: "on", FLO2_PAGE_LINK_KEY: "e2".repeat(32) /* without one it serves no files */, FLO2_NEW_DESIGNS_ENGINE: on,
       FLO2_REFLOW2_URL: reflow2, FLO2_DESIGNS_ROOT: roots.reflow2, FLO2_REFLOW2_BIN: REFLOW2_BIN, FLO2_CORE_URL: core, FLO2_CORE_DESIGNS_ROOT: roots.core, FLO2_CORE_BIN: CORE_BIN,
     }, /drawings .*/, join(FLO2, "services/edge-gateway"));
     for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${GATEWAY}/healthz`).catch(() => 0)); i++) await sleep(100);
@@ -106,7 +106,7 @@ try {
       check(`${on}: and moving it changed nothing in the design`, (await history()) === before);
 
       /* Changed on the page. */
-      const saved = () => b.until("document.getElementById('save').textContent==='Save changes'&&document.getElementById('save').disabled"), says = () => b.text("#panel");
+      const saved = async () => { if (!(await b.until("document.getElementById('save').textContent==='Save changes'&&document.getElementById('save').disabled", 60000))) throw new Error("a save did not end in a minute"); return true; }, says = () => b.text("#panel");
       const fill = async (selector, text) => { await b.press(selector); await b.run("document.activeElement.select()"); await b.type(text); };
       const within = async () => whole(await b.top()).inside, named = async (n) => (await within()).boxes.find((x) => x.name === n);
       await b.into(whole(was).id); await b.button("Fit");
@@ -149,6 +149,20 @@ try {
       await b.shot("10-end-to-end-records-" + on);
       await open("urn"); await at2("urn"); await b.led(() => b.link("Drawing")); await opened();
       check(`${on}: and a part of it is that box on the drawing`, (await b.run("page.drawing.picked.boxes.join()")) === "cmp:kettle", await b.run("page.path.join()"));
+      /* What was built and tested, entered there, with a photo, read back as a chat reads it. */
+      const cap0 = await use0("add_capability", { id: "cap:boils", name: "boils the water", description: "Brings a pot of water to the boil.", status: "planned", allocated_to: "cmp:kettle", satisfies: "req:hot" });
+      const tab = await b.open({ design: saved0.id, more: "&view=records&record=cap:boils", fresh: false }), into = (words) => tab.locator("form.entering label", { hasText: words }).locator("input, textarea, select").first(), closed = () => b.until("!document.querySelector('form.entering')", 60000);
+      await at2("boils the water"); await b.button("It was built"); await into("What was made").click(); await b.type("first urn");
+      await into("A file or photo").setInputFiles({ name: "image.jpg", mimeType: "image/jpeg", buffer: Buffer.from("a picture of an urn") });
+      await b.button("Save"); check(`${on}: what was built is entered, and the status follows`, (await closed()) && /Capability · built/.test(await says()) && /first urn/.test(await says()), (await says()) + JSON.stringify(cap0).slice(0, 300));
+      await b.button("It was tested"); await into("What was done").click(); await b.type("Boiled a full pot."); await into("What came out").click(); await b.type("Only 70 °C."); await tab.locator(".came label", { hasText: "It failed" }).click(); await b.button("Save");
+      check(`${on}: a failed test is said`, (await closed()) && /a test of it failed/.test(await says()) && /Only 70 °C/.test(await says()), await says());
+      await b.button("Test again"); await tab.locator(".came label", { hasText: "It passed" }).click(); await b.button("Save"); check(`${on}: and once it passes, it is verified`, (await closed()) && /Capability · verified/.test(await says()), await says());
+      await b.button("Yes, in full"); await b.until("!/Does it meet/.test(document.querySelector('#entering').innerText)");
+      const told = await chat("read_my_design_back", { design: saved0.id }), toldAll = JSON.stringify(told);
+      check(`${on}: a chat is told of it, the photo too`, /first urn/.test(toldAll) && /image\.jpg/.test(toldAll) && /meets the need/.test(toldAll), toldAll.slice(0, 1500));
+      await b.button("Take back"); check(`${on}: the last is taken back`, await b.until("/Does it meet/.test(document.querySelector('#entering').innerText)"), await says());
+      await b.shot("11-end-to-end-entered-" + on);
       /* In a hub, with another design that says it is a part of it, and that has a box for it. */
       await b.open(); await b.type(`Kitchen on ${on}`); await b.button("Save to flo2"); await b.until("!!page.design.saved");
       const kitchen = await b.run("page.design.saved.id"), hub = `River & "co" on ${on}`, use = (tool, args) => chat("use_design_tool", { design: kitchen, tool, arguments: args });
