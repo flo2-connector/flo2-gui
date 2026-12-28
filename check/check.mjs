@@ -788,6 +788,65 @@ const parts = {
     }
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
   },
+  /* How a made-up story is told, in two rows. */
+  async story(b, check) {
+    const says = () => b.text("#panel"), lists = () => b.run("[...document.querySelectorAll('#panel .list')].map((l)=>[...l.querySelectorAll('button')].map((x)=>x.textContent))");
+    const row = (chapters) => b.run(`page.design.top.boxes.filter((x)=>(x.kind==='chapter')===${chapters}).map((x)=>[x.name,x.x,x.y])`);
+    const inOrder = (them, i) => them.every((x, n) => !n || x[i] > them[n - 1][i]);
+    const bare = () => b.run("['palette','about','open','undo','redo','arrange','clear','save'].every((i)=>document.getElementById(i).hidden)");
+    await b.open({ story: true });
+    check("the story is opened by its address, by name", (await b.text("#trail")) === "The Skerry Light" && (await b.run("document.title")) === "The Skerry Light · flo2" && /made-up story/.test(await b.text("#kept")));
+    let happened = await row(false), told = await row(true);
+    check("events stand in one row from left to right, chapters in one below it", inOrder(happened, 1) && inOrder(told, 1) && new Set(happened.map((x) => x[2])).size === 1 && new Set(told.map((x) => x[2])).size === 1 && told[0][2] > happened[0][2] + 200, plain([happened, told]));
+    const [first, second] = await lists();
+    check("both orders are also listed in words, the same way round", plain(second) === plain(told.map((x) => x[0])) && plain(first.map((x) => x.replace(" (not told yet)", ""))) === plain(happened.map((x) => x[0])), plain([first, second]));
+    /* The rule, worked out here in its own way: told after something that stands further right. */
+    const wires = await b.run("page.design.top.wires"), place = (id) => b.run(`page.design.top.boxes.find((x)=>x.id===${plain(id)}).x`);
+    const xs = []; for (const w of wires) xs.push(await place(w.from));
+    check("the wires that go back in time are those told after something later, and no others", wires.filter((w) => w.back).length === 5 && wires.every((w, i) => w.back === xs.slice(0, i).some((x) => x > xs[i])), plain(wires.map((w) => [w.id, w.back])));
+    const crossed = []; for (const [i, w] of wires.entries()) for (const [j, v] of wires.entries()) if (j < i && w.to !== v.to && xs[i] < xs[j]) crossed.push(w);
+    check("and each of them crosses another, or comes after a later one in its own chapter", wires.filter((w) => w.back).every((w) => crossed.includes(w) || wires.some((v, j) => v.to === w.to && xs[j] > xs[wires.indexOf(w)])));
+    check("every name can be read, though zoomed out", await b.run("page.drawing.namesDrawn||page.drawing.zoom>=0.75"), await b.run("page.drawing.zoom"));
+    await b.shot("10-story");
+
+    await b.click(await b.where("wreck"));
+    check("an event says when it happened and each time it is told", /The same night/.test(await says()) && /Told 2 times/.test(await says()) && plain(await lists()) === '[["2. What the village says (goes back)","5. The dark lamp (goes back)"]]', await says());
+    await b.shot("10-story-event");
+    await b.click(await b.where("promise"));
+    check("one that no chapter tells says so", /No chapter tells this yet/.test(await says()), await says());
+    await b.click(await b.where("c4"));
+    check("a chapter lists what it tells, in the order it tells it", plain(await lists()) === '[["Wren finds the letter","Ida hides the letter (goes back)"]]', await says());
+    await b.button("Ida hides the letter (goes back)");
+    check("from there to the wire, which says that it goes back", /something that happened later has been told already/.test(await says()), await says());
+    await b.button("The whole story");
+    check("and back to the whole", (await lists()).length === 2 && (await b.run("page.drawing.picked")) === null);
+    await b.click(await b.where("lit>c6#0"));
+    check("a wire is picked on the drawing too, and says what its mark means", /The lamp is lit, told in 6\. Skerry light/.test(await says()) && /Payoff/.test(await says()) && !/Goes back/.test(await says()), await says());
+
+    const was = await b.run("JSON.stringify(page.design)"), at = await b.where("storm");
+    await b.drag(at, [at[0] + 80, at[1] + 90]); await b.key("Delete"); await b.click(await b.where("storm"), { count: 2 });
+    check("nothing can be moved, taken out or changed", (await bare()) && (await b.run("JSON.stringify(page.design)")) === was);
+    const zoom = await b.run("page.drawing.zoom"); await b.wheel(await b.middle("#canvas"), -400);
+    check("a person can zoom in", (await b.run("page.drawing.zoom")) > zoom * 1.3);
+    await b.press("#fit");
+    check("and Fit shows all of it again", Math.abs((await b.run("page.drawing.zoom")) - zoom) < 0.01);
+
+    await b.open({ story: true, width: 640, height: 900 });
+    happened = await row(false); told = await row(true);
+    check("with too little width they are two columns, from the top down", inOrder(happened, 2) && inOrder(told, 2) && new Set(happened.map((x) => x[1])).size === 1 && told[0][1] > happened[0][1] + 230, plain([happened, told]));
+    if (b.phones) {
+      await b.open({ story: true, width: 390, height: 780, scale: 3, phone: true });
+      check("on a phone too, as wide as the screen", (await row(true))[0][1] > 230 && (await b.run("page.drawing.zoom")) > 0.45, await b.run("page.drawing.zoom"));
+      await b.shot("10-story-phone");
+      await b.tap(await b.where("promise"));
+      check("where a tap shows an event", /No chapter tells this yet/.test(await says()), await says());
+      await b.tap(await b.middle("#panel .actions button")); await b.run("document.getElementById('panel').scrollTop=0");
+      await b.tap(await b.where("return")); await b.shot("10-story-phone-event");
+      check("and its wires", /1\. A light in winter/.test(await says()) && (await bare()), await says());
+    }
+    check("flo2 was asked for nothing", !b.requests.some((r) => /\/api\/|clerk/.test(r)), b.requests.join());
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
   /* A part that is told in a design of its own. */
   async own(b, check) {
     const trail = () => b.run("document.getElementById('trail').textContent");
