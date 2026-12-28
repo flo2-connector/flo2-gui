@@ -23,8 +23,8 @@ export async function start(port, gateway, who) {
      before the page has had its turn. */
   const drawn = (tab) => inTime("a new picture", tab.evaluate("document.hidden ? 0 : new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0))))"))
     .catch((e) => { if (!/context was destroyed|navigat|has been closed/i.test(e.message)) throw e; }); // the press led to another page
-  /* Whether this comes to be true, within 5 s: for what another tab, or an answer from flo2, brings about. */
-  b.until = async (e) => { for (const t = Date.now(); Date.now() - t < 5000; await sleep(20)) if (await b.run(e)) return true; return false; };
+  /* Whether this comes to be true, within 5 s or the time given: for what another tab, or an answer from flo2, brings about. */
+  b.until = async (e, within = 5000) => { for (const t = Date.now(); Date.now() - t < within; await sleep(20)) if (await b.run(e)) return true; return false; };
   /* A new tab. fresh: false opens it in the same browser as the last one, so with whatever that left behind. */
   b.open = async ({ width = 1280, height = 760, scale = 1, phone = false, fresh = true, drawing, into, design, hub, story, more = "", before } = {}) => {
     if (fresh) { await context?.close(); context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: phone, hasTouch: phone }); }
@@ -68,6 +68,8 @@ export async function start(port, gateway, who) {
      after its first letter. */
   b.type = async (text) => { await page.keyboard.type(text, { delay: 12 }); await sleep(40); await drawn(page); };
   b.tap = async ([x, y]) => { await page.touchscreen.tap(x, y); await sleep(80); await drawn(page); };
+  /* Both sent before the page has drawn for the first: waiting for that, a busy machine makes two slow taps of them. */
+  b.twice = async ([x, y]) => { await Promise.all([page.touchscreen.tap(x, y), page.touchscreen.tap(x, y)]); await sleep(150); await drawn(page); };
   /* Chromium only: fingers that move, and characters built up from several keys. */
   const sessions = new Map(); // one for each tab, since a touch that has started is known only to the session it started in
   const send = async (method, params) => { if (!sessions.has(page)) sessions.set(page, await context.newCDPSession(page)); return sessions.get(page).send(method, params); };

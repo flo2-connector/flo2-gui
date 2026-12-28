@@ -41,8 +41,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         """On flo2.io one address serves the page and the gateway. So does this, when it is given one."""
         if not GATEWAY or not self.path.startswith("/api/"):
             return self.send_error(404)
-        ask = urllib.request.Request(GATEWAY + self.path, self.rfile.read(int(self.headers["Content-Length"])) if self.command == "POST" else None,
-                                     {k: self.headers[k] for k in ("Authorization", "Content-Type") if self.headers[k]})
+        ask = urllib.request.Request(GATEWAY + self.path, self.rfile.read(int(self.headers["Content-Length"])) if self.command != "GET" else None,
+                                     {k: self.headers[k] for k in ("Authorization", "Content-Type") if self.headers[k]}, method=self.command)
         try:
             answer = urllib.request.urlopen(ask, timeout=90)
         except urllib.error.HTTPError as e:
@@ -53,6 +53,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    do_PUT = do_POST
 
     def log_message(self, *args):
         pass

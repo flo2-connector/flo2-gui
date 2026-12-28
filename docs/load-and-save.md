@@ -62,13 +62,13 @@ moving a box is no change to the design.
 
 ## A design's records
 
-`&view=records` beside `design` is the other view of the same design: its records by kind (`page/records.js`), only read. `&record=<id>` is the
+`&view=records` beside `design` is the other view of the same design: its records by kind (`page/records.js`). `&record=<id>` is the
 one that is open; in the drawing's address it names the thing to pick once the drawing is there.
 
     GET /api/design-records/<id>                    200 { design: { name, id }, may_change, rows, more: [{ kind, count }], waiting: [{ id, kind, name, why }] }
     GET /api/design-records/<id>/kind?kind=<kind>   200 { rows }          a kind that `more` counts
     GET /api/design-records/<id>/find?words=<words> 200 { ids }           those that say all the words, in any of their texts
-    GET /api/design-records/<id>/record?id=<id>     200 { record: { id, kind, name, status?, withdrawn?, props, people, links, links_in_all } }
+    GET /api/design-records/<id>/record?id=<id>     200 { record: { id, kind, name, status?, withdrawn?, props, people, links, links_in_all, proof? } }
     GET /api/design-records/<id>/history?id=<id>    200 { since, touches: [{ at, by, app?, tool, wrote }], touches_in_all }
     400, 403, 404, 502, 503 { error }               `error` is a sentence for the person
 
@@ -76,6 +76,29 @@ one that is open; in the drawing's address it names the thing to pick once the d
 - `why` is `question`, `decision` or `received`: a question put to this person, a decision that names them, a need another design sent.
 - A link is `{ type, out, id, kind, name, coverage?, note? }`; `out` says it goes from this record. The sentences for them are in `page/record-words.js`.
 - The history is flo2's log of writes, which begins on `since`. It says that a write named the record and whether it wrote it, never what it changed.
+- `proof`, on a capability, is what stands behind its status: `{ made: [{ id, name, on? }], tests: [{ id, name, status, on?, out?, mark }], needs: [{ id, name, coverage? }] }`,
+  the newest first. `mark` is another one when the test has another result.
+
+### What was built and tested
+
+Entered on a capability's record (`page/entering.js`), each at once by its own button. Which status follows is flo2's to work out.
+
+    POST /api/design-records/<id>/built      { visit, save, id, thing, file? }
+    POST /api/design-records/<id>/tested     { visit, save, id, thing, test, on, out?, passed, file? }
+    POST /api/design-records/<id>/meets      { visit, save, id, need, was, much: "full" | "partial" }
+    POST /api/design-records/<id>/take-back  { visit, save }          `save`: the one that is taken back
+      200 { said: [sentence], record? }       it is in the design; `record` is the capability as it is now
+      409 { error, clash: { what: "result" | "meets", name, now, mark } }     somebody entered another one meanwhile; nothing is written
+      400, 403, 404, 413 { error }            refused, and nothing written
+      502, 503 { error }, or no answer        it is not known how much is written
+
+- `thing` is what was made: `{ id }` of one the design has, or `{ name, on, words? }`. `test` is `{ id, mark }` for one done again, or `{ did, how }`.
+- What was sent and may be in the design is sent again exactly as it was, under the same `save`, and the fields stay shut until then: flo2 finishes
+  it and enters nothing twice.
+- A test done again gets a new result over the one that `mark` was read with. "Mine stands" sends the clash's `mark`.
+- `visit` is one opening of the page: all of it is one entry in the design's history and one note for the next chat, as for the drawing.
+- A file goes to the design first, by `PUT /api/files/<id>/<name>`, under a name that is free there, and then by that name in `file`.
+- Something typed and not saved stays while another record is looked at, and is kept in the tab when the person is sent to sign in.
 
 ## Opening a hub
 

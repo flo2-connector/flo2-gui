@@ -379,7 +379,7 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
   /* Looking only: one finger or the mouse moves, two fingers zoom, a tap picks, a second tap opens. The library has no such zoom. */
   function fingers() {
     const down = new Map();
-    let moved = 0, spread = 0, lastTap = 0, lastBox = null;
+    let moved = 0, spread = 0, lastTap = -Infinity, lastBox = null;
     const at = (e) => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); down.set(e.pointerId, at(e)); if (down.size === 1) moved = 0; spread = 0; });
     canvas.addEventListener("pointermove", (e) => {
@@ -400,8 +400,8 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
     const end = (e) => {
       if (down.delete(e.pointerId) && !down.size && moved < 8 && e.type === "pointerup") {
         const p = toLevel(e), node = boxAt(p), wire = !node && wireAt(p);
-        const again = node && node.box === lastBox && Date.now() - lastTap < 400;
-        lastTap = Date.now(); lastBox = node && node.box;
+        const again = node && node.box === lastBox && e.timeStamp - lastTap < 400; // the taps' own times: a slow phone comes to the second one late
+        lastTap = e.timeStamp; lastBox = node && node.box;
         personPicked(node ? { boxes: [node.box.id] } : wire ? { wire: wire.id } : null);
         if (again) onOpen(node.box.id);
       }

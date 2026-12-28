@@ -1,8 +1,9 @@
 /* The page of a design's records: the second view of an open design, beside the drawing. The list by kind, what waits for the person, and one
-   record opened. It is only read here. Words come from record-words.js, and flo2's answers from flo2.js. */
+   record opened. On a capability a person enters what was built and tested (entering.js). Words come from record-words.js, and flo2's answers from flo2.js. */
 import { recordsInFlo2 } from "./flo2.js";
 import { $, el, button, list, say, trouble, asked, addressOf, wayHere, showTrail, showViews, choose } from "./common.js";
-import { LISTED, manyOf, oneOf, isDrawn, statusOf, textsOf, personOf, linksInWords, COVERAGE, didWhat, appOf, referenceTo } from "./record-words.js";
+import { entering } from "./entering.js";
+import { LISTED, manyOf, oneOf, isDrawn, statusOf, textsOf, personOf, linksInWords, COVERAGE, didWhat, appOf, referenceTo, resultOf } from "./record-words.js";
 
 const wanted = asked.get("design"), flo2 = recordsInFlo2(wanted);
 const MOST_ROWS = 200, LONG = 700, MANY_LINKS = 6, FRESH = 24 * 3600 * 1000;
@@ -12,6 +13,7 @@ let kind = LISTED[0], status = "", found = null /* the ids whose text has the wo
 const ticked = new Set();
 
 const day = (at) => new Date(at).toLocaleDateString(undefined, { dateStyle: "medium" }), minute = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const enters = entering({ design: wanted, flo2, day, saved, redraw });
 const known = (id) => [all.rows, ...others.values()].flat().find((r) => r.id === id);
 const rowsOf = (k) => (LISTED.includes(k) ? all.rows.filter((r) => r.kind === k) : others.get(k) ?? []);
 const named = (r) => r.name || `A ${oneOf(r.kind).toLowerCase()} without a name`;
@@ -89,7 +91,7 @@ function open(id) { if (id === opened) return; history.pushState({ way: wayHere 
 addEventListener("popstate", go);
 async function go() {
   const id = new URLSearchParams(location.search).get("record"), was = opened;
-  opened = id;
+  opened = id; shown = null;
   document.body.classList.toggle("one-open", !!id);
   views(id && known(id));
   for (const li of box.rows.children) li.classList.remove("here");
@@ -99,11 +101,27 @@ async function go() {
   try {
     const record = await flo2.record(id);
     if (opened !== id) return;
+    shown = record;
     panel(...recordPanel(record));
     views(record);
     $("panel").scrollTop = 0;
   } catch (e) { if (opened === id) panel(back(), el("h2", { textContent: "Not opened" }), ...trouble(e)); }
 }
+let shown = null; // the record in the panel, as flo2 gave it
+/* The same record again: what the person began to type is still in its form, and where they were in it stays. */
+function redraw() { if (!shown) return; const at = $("panel").scrollTop; panel(...recordPanel(shown)); $("panel").scrollTop = at; }
+/* Something was entered. The record is shown as it is now, at once; the list, whose rows and counts can all have moved, when flo2 has given it again. */
+async function saved(record) {
+  if (record && record.id === opened) { shown = record; redraw(); }
+  enters.forget();
+  for (const k of ["Verification", "Artifact"]) others.delete(k);
+  try {
+    all = await flo2.list();
+    if (!LISTED.includes(kind)) { const k = kind, its = await flo2.kind(k); others.set(k, its); }
+    waiting(); tabs(); narrow(); rows(); // never the panel: somebody may be typing in it by now
+  } catch { say("Saved. The list beside it could not be read again just now: reload the page to see it."); }
+}
+addEventListener("beforeunload", (e) => { if (enters.begun) e.preventDefault(); });
 const views = (r) => showViews("records", { design: wanted, ...(r && isDrawn(r.kind) ? { record: r.id } : { in: asked.get("in") ?? undefined }) });
 const panel = (...what) => $("panel").replaceChildren(...what.flat(3).filter((n) => n != null));
 const back = () => button("‹ The list", () => { history.pushState({ way: wayHere }, "", at()); go(); }, { id: "to-list" });
@@ -117,13 +135,14 @@ function text(t) {
   return [p, more];
 }
 function recordPanel(r) {
-  const { says, texts, others } = textsOf(r), deciders = r.people.filter((p) => p.as === "approver"), row = known(r.id);
+  const { says, texts, others } = textsOf(r), deciders = r.people.filter((p) => p.as === "approver"), row = known(r.id), failed = r.proof ? r.proof.tests.some((t) => t.status === "failing") : row?.failed;
   const people = [...deciders, ...r.people.filter((p) => p.as !== "approver")];
   return [
     back(),
     el("h2", { textContent: named(r) }),
-    el("p", { className: "quiet" }, [oneOf(r.kind), r.withdrawn ? "withdrawn" : "", statusOf({ ...r, idea: r.kind === "Decision" && r.status === "proposed" && r.props.kind === "exploratory" })].filter(Boolean).join(" · "), row?.failed ? el("b", { className: "bad", textContent: " · a test of it failed" }) : null),
+    el("p", { className: "quiet" }, [oneOf(r.kind), r.withdrawn ? "withdrawn" : "", statusOf({ ...r, idea: r.kind === "Decision" && r.status === "proposed" && r.props.kind === "exploratory" })].filter(Boolean).join(" · "), failed ? el("b", { className: "bad", textContent: " · a test of it failed" }) : null),
     says ? text(says) : null,
+    r.proof && all.may_change && !r.withdrawn ? enters.part(r) : null,
     texts.map(([heading, t]) => [el("h3", { textContent: heading }), text(t)]),
     people.length ? [el("h3", { textContent: "People" }), el("ul", { className: "said-so" }, people.map((p) => el("li", { textContent: `${personOf(p)} ${p.name || "someone"}${p.on ? `, ${/^\d{4}-\d\d-\d\d$/.test(p.on) ? day(`${p.on}T12:00`) : day(p.on)}` : ""}` })))] : null,
     linksInWords(r.links).map(({ says, links }) => [el("h3", { textContent: says }), linkList(r, links)]),
@@ -134,8 +153,10 @@ function recordPanel(r) {
   ];
 }
 function linkList(r, links) {
+  const test = (l) => r.proof?.tests.find((t) => t.id === l.id), made = (l) => r.proof?.made.find((m) => m.id === l.id);
   const one = (l) => el("div", { className: "link" }, el("button", { type: "button", className: "record", onclick: () => open(l.id) }, el("span", { textContent: named(l) }),
-    el("span", { className: "quiet", textContent: [oneOf(l.kind), known(l.id)?.withdrawn ? "withdrawn" : "", COVERAGE[l.coverage]].filter(Boolean).join(" · ") }), l.note ? el("span", { className: "quiet note", textContent: l.note, title: l.note }) : null),
+    el("span", { className: "quiet", textContent: [oneOf(l.kind), known(l.id)?.withdrawn ? "withdrawn" : "", COVERAGE[l.coverage], made(l)?.on ? day(`${made(l).on.slice(0, 10)}T12:00`) : ""].filter(Boolean).join(" · ") }), test(l) ? el("span", { className: test(l).status === "failing" ? "bad" : "quiet", textContent: resultOf(test(l), day) }) : null, l.note ? el("span", { className: "quiet note", textContent: l.note, title: l.note }) : null),
+    test(l) && all.may_change && !r.withdrawn ? button("Test again", () => enters.again(r, test(l))) : null,
     copier("⧉", () => referenceTo(all.design, [{ type: l.type, from: l.out ? r.id : l.id, to: l.out ? l.id : r.id }]), { ariaLabel: "Copy a reference to this link", title: "Copy a reference to this link" }));
   const box = list(links.slice(0, MANY_LINKS).map(one));
   if (links.length <= MANY_LINKS) return box;

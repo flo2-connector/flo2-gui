@@ -1,7 +1,7 @@
 /* Everything the page asks of flo2, for the person signed in: save a drawing as a new design, open a design they have, change it,
    keep where its boxes sit, and list their designs. The one file that talks to anything but this browser. */
 const CLERK = { src: "https://clerk.flo2.io/npm/@clerk/clerk-js@6/dist/clerk.browser.js", key: "pk_live_Y2xlcmsuZmxvMi5pbyQ" }; // the key is public by design
-const LONGEST = 60000, RESUME = "flo2-save-after-sign-in";
+const LONGEST = 60000, LONGEST_FILE = 15 * 60000, RESUME = "flo2-save-after-sign-in";
 
 /* flo2's sign-in, fetched when it is first needed. */
 async function clerk() {
@@ -66,7 +66,7 @@ export const myHubs = async () => (await told("/api/hubs")).hubs;
 /* A hub in flo2, by the id of its own design or by its name: only opened, never saved to (docs/load-and-save.md). */
 export const hubInFlo2 = (hub) => ({ open: () => told(`/api/hub-drawings/${encodeURIComponent(hub)}`) });
 
-/* The records of a design in flo2, only read (docs/load-and-save.md). */
+/* The records of a design in flo2, and what is entered there as built and tested (docs/load-and-save.md). */
 export function recordsInFlo2(design) {
   const get = (what = "") => told(`/api/design-records/${encodeURIComponent(design)}${what}`), about = (id) => `?id=${encodeURIComponent(id)}`;
   return {
@@ -75,6 +75,26 @@ export function recordsInFlo2(design) {
     find: async (words) => (await get(`/find?words=${encodeURIComponent(words)}`)).ids,
     record: async (id) => (await get(`/record${about(id)}`)).record,
     history: (id) => get(`/history${about(id)}`),
+    /* What came of it: { said, record? } when it is in the design, { clash, error } when somebody entered another result meanwhile. Else it
+       throws a sentence for the person, with `unknown` on it when some of it may be in the design. Sending the same again is always safe. */
+    async enter(act, body) {
+      const { status, said } = await ask(`/api/design-records/${encodeURIComponent(design)}/${act}`, body);
+      if (status === 200 || (status === 409 && said.clash)) return said;
+      if (status === 401) throw Object.assign(new Error("Not saved: you are not signed in to flo2. What you typed is here again when you are back."), { signIn: true });
+      if (!status) throw Object.assign(new Error("flo2 did not answer, so it is not known whether this was saved. Press it again: nothing is entered twice."), { unknown: true });
+      throw Object.assign(new Error(said.error || `flo2 could not save this just now (${status}). Press it again in a minute: nothing is entered twice.`), { unknown: status >= 500 });
+    },
+    /* The names of the files the design has. */
+    files: async () => (await told(`/api/files/${encodeURIComponent(design)}`)).files.filter((f) => !f.record).map((f) => f.name),
+    /* Put a file of this device in the design, under a name. The same file and name again is no second one. */
+    async keepFile(file, name) {
+      const token = await (await clerk()).session?.getToken();
+      if (!token) throw Object.assign(new Error("Not saved: you are not signed in to flo2. What you typed is here again when you are back; pick the file again."), { signIn: true });
+      let answer;
+      try { answer = await fetch(`/api/files/${encodeURIComponent(design)}/${encodeURIComponent(name)}`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream" }, body: file, signal: AbortSignal.timeout(LONGEST_FILE) }); }
+      catch { throw new Error("The file did not get through, and nothing else was saved. Check your connection, then save again."); }
+      if (!answer.ok) throw new Error((await answer.json().catch(() => null))?.error || `flo2 could not take the file just now (${answer.status}), and nothing else was saved. Try again in a minute.`);
+    },
   };
 }
 
