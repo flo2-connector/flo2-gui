@@ -26,7 +26,7 @@ export async function start(port, gateway, who) {
   /* Whether this comes to be true, within 5 s: for what another tab, or an answer from flo2, brings about. */
   b.until = async (e) => { for (const t = Date.now(); Date.now() - t < 5000; await sleep(20)) if (await b.run(e)) return true; return false; };
   /* A new tab. fresh: false opens it in the same browser as the last one, so with whatever that left behind. */
-  b.open = async ({ width = 1280, height = 760, scale = 1, phone = false, fresh = true, drawing, into, design, hub, story, before } = {}) => {
+  b.open = async ({ width = 1280, height = 760, scale = 1, phone = false, fresh = true, drawing, into, design, hub, story, more = "", before } = {}) => {
     if (fresh) { await context?.close(); context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: phone, hasTouch: phone }); }
     b.troubles.length = b.requests.length = 0;
     page = await context.newPage();
@@ -34,7 +34,7 @@ export async function start(port, gateway, who) {
     page.on("console", (m) => { if (m.type() === "error") b.troubles.push("log: " + m.text()); });
     page.on("request", (r) => b.requests.push(r.url()));
     if (before) await b.before(before);
-    for (let i = 0; ; i++) try { await page.goto(b.address + (design ? "&design=" + design : hub ? "&hub=" + hub : story ? "&story" : "")); break; } catch (e) { if (i === 40) throw e; await sleep(50); } // until serve.py is there
+    for (let i = 0; ; i++) try { await page.goto(b.address + (design ? "&design=" + design : hub ? "&hub=" + hub : story ? "&story" : "") + more); break; } catch (e) { if (i === 40) throw e; await sleep(50); } // until serve.py is there
     await ready();
     if (drawing) { await b.keep(typeof drawing === "string" ? drawing : JSON.stringify({ format: 2, drawing })); await b.reload(); }
     if (into) await b.into(into);

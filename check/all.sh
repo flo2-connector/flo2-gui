@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 [ $# -gt 0 ] || set -- chromium firefox webkit
 bad=0
 for BROWSER; do
-  export BROWSER; parts="story hub own draw about save open edit clash lost out first fields typing change kept"; [ $BROWSER = firefox ] || parts+=" phone"
+  export BROWSER; parts="records story hub own draw about save open edit clash lost out first fields typing change kept"; [ $BROWSER = firefox ] || parts+=" phone"
   printf '%s\n' $parts | xargs -P "$(nproc)" -I{} node check.mjs {} || bad=1
 done
 [[ " $* " != *" chromium "* ]] || BROWSER=chromium node check.mjs size || bad=1

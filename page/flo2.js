@@ -66,6 +66,18 @@ export const myHubs = async () => (await told("/api/hubs")).hubs;
 /* A hub in flo2, by the id of its own design or by its name: only opened, never saved to (docs/load-and-save.md). */
 export const hubInFlo2 = (hub) => ({ open: () => told(`/api/hub-drawings/${encodeURIComponent(hub)}`) });
 
+/* The records of a design in flo2, only read (docs/load-and-save.md). */
+export function recordsInFlo2(design) {
+  const get = (what = "") => told(`/api/design-records/${encodeURIComponent(design)}${what}`), about = (id) => `?id=${encodeURIComponent(id)}`;
+  return {
+    list: () => get(),
+    kind: async (kind) => (await get(`/kind?kind=${encodeURIComponent(kind)}`)).rows,
+    find: async (words) => (await get(`/find?words=${encodeURIComponent(words)}`)).ids,
+    record: async (id) => (await get(`/record${about(id)}`)).record,
+    history: (id) => get(`/history${about(id)}`),
+  };
+}
+
 /* Who is signed in, so that what one person left in this browser is not shown to another. */
 export const whoIsIt = () => window.Clerk?.user?.id ?? "";
 

@@ -70,6 +70,7 @@ try {
         const text = r.result?.content?.map((c) => c.text).join("\n") ?? JSON.stringify(r);
         try { return r.result.structuredContent ?? JSON.parse(text); } catch { return text; }
       };
+      const use0 = (tool, args) => chat("use_design_tool", { design: saved0.id, tool, arguments: args });
       const listed = JSON.stringify(await chat("list_my_designs", {}));
       check(`${on}: a chat lists it among the person's designs`, saved0 && listed.includes(saved0.id) && listed.includes(name), listed.slice(0, 600));
       const words = async (type) => { const r = await chat("use_design_tool", { design: saved0.id, tool: "scan_nodes", arguments: { node_type: type } }); const items = r.items ?? r.result?.items; if (!items) throw new Error(JSON.stringify(r).slice(0, 800)); return items.map((n) => n.properties); };
@@ -135,6 +136,19 @@ try {
       const again = await within(), bare = (l) => plain({ boxes: [...l.boxes].sort((a, c) => (a.id < c.id ? -1 : 1)), wires: [...l.wires].sort((a, c) => (a.id < c.id ? -1 : 1)) });
       check(`${on}: and put back as it was`, bare(again) === bare(full), bare(again) + bare(full));
       await b.shot("8-end-to-end-" + on);
+      /* The same design as its records. */
+      await use0("add_requirement", { id: "req:hot", name: "The coffee is hot", statement: "At least 80 °C in the cup.", status: "accepted" });
+      await use0("create_edge", { edge_type: "SATISFIES", from_type: "Component", from_id: "cmp:kettle", to_type: "Requirement", to_id: "req:hot", properties: { coverage: "partial" } });
+      await b.open({ design: saved0.id, more: "&view=records", fresh: false }); await b.until("document.querySelector('#rows li')");
+      const row = (n) => b.run(`[...document.querySelectorAll('#rows li')].find((e)=>e.querySelector('.record span').textContent===${JSON.stringify(n)})?.innerText`), open = (n) => b.run(`[...document.querySelectorAll('#rows .record, #panel .record')].find((e)=>e.innerText.split('\\n')[0]===${JSON.stringify(n)}).click()`), at2 = (n) => b.until(`document.querySelector('#panel h2')?.textContent===${JSON.stringify(n)}`);
+      check(`${on}: its records are listed, with when each was last touched`, /accepted/.test(await row("The coffee is hot")) && /Last touched/.test(await row("The coffee is hot")), await row("The coffee is hot"));
+      await open("The coffee is hot"); await at2("The coffee is hot");
+      check(`${on}: one opens in full, with what meets it`, /At least 80 °C/.test(await says()) && /urn/.test(await says()), await says());
+      await b.run("[...document.querySelectorAll('#panel summary')].forEach((s)=>s.click())");
+      check(`${on}: and its history out of flo2's own log`, await b.until("/Today|today|20\\d\\d|ago/.test(document.querySelector('#history')?.innerText ?? '')"), await b.text("#history"));
+      await b.shot("10-end-to-end-records-" + on);
+      await open("urn"); await at2("urn"); await b.led(() => b.link("Drawing")); await opened();
+      check(`${on}: and a part of it is that box on the drawing`, (await b.run("page.drawing.picked.boxes.join()")) === "cmp:kettle", await b.run("page.path.join()"));
       /* In a hub, with another design that says it is a part of it, and that has a box for it. */
       await b.open(); await b.type(`Kitchen on ${on}`); await b.button("Save to flo2"); await b.until("!!page.design.saved");
       const kitchen = await b.run("page.design.saved.id"), hub = `River & "co" on ${on}`, use = (tool, args) => chat("use_design_tool", { design: kitchen, tool, arguments: args });
