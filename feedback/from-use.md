@@ -3,9 +3,8 @@
 What got in the way while the page was used on a real project, one entry each, newest last. It lives on the branch `work`,
 which is pushed and never merged into `main`; the fixes go to `main` by pull request (AGENTS.md, "Feedback from use").
 
-**Write about the page only:** what was pressed, what it showed, and its own words. No design text, no ids from a design, no
-picture of a design, and no names of projects, hosts, people, places or internal paths. This repository is private today, and
-an entry has to be fit to be read by anybody.
+**This repository is public. Write about the page only:** what was pressed, what it showed, and its own words. No design text, no ids from a design, no
+picture of a design, and no names of projects, hosts, people, places or internal paths.
 
 Copy this form. If an entry already says it, add a line to that one: `- **Again:** <date>, <version>, <what was new>`.
 

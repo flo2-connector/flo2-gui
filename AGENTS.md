@@ -45,8 +45,8 @@ page are flo2.io's own addresses and lead nowhere on this computer.
 ## Feedback from use
 
 What gets in the way where the page is used on a real project is written on the branch **`work`**, in `feedback/from-use.md`: one
-entry and one commit each, pushed at once. The form is at the top of the file. An entry describes the page's behaviour and nothing
-of the designs shown in it.
+entry and one commit each, pushed at once. The form is at the top of the file. This repository is public, so an entry
+describes the page's behaviour and nothing of the designs shown in it.
 
 - **Reporting:** commit to `work` only, with `[skip ci]` in the message. Change no code there. `work` is never merged into `main`.
 - **Taking it up:** read the entries whose `In the design` or `Fixed by` says "not yet". Record each in the design as a finding
