@@ -181,7 +181,170 @@ function enteredFlo2(may) {
   };
 }
 
+/* A flo2 that keeps what is decided, asked for and answered, as flo2's own tests say it does. `window.next` says what becomes of the next thing sent. */
+function wordsFlo2(role) {
+  const at = "/api/design-records/abc", done = new Map(), undo = new Map(); let n = 0;
+  const WORDS = { Decision: "decision", Requirement: "statement", Constraint: "statement", Question: "question" };
+  const all = new Map(), put = (id, kind, name, words, status, more = {}) => all.set(id, { id, kind, name, words, status, why: "", rests: [], ...more });
+  put("dec:tin", "Decision", "Tin", "The tank is made of tin.", "accepted", { why: "Cheap.", rests: [{ id: "cmp:tank", kind: "Component", name: "tank" }, ...Array.from({ length: 9 }, (_, i) => ({ id: "req:r" + i, kind: "Requirement", name: "Need " + i }))] });
+  put("dec:lid", "Decision", "A lid or no lid?", "A lid keeps leaves out, and rain too.", "proposed", { mine: true });
+  put("req:week", "Requirement", "It lasts a week without anybody.", "It lasts a week without anybody.", "accepted"); put("req:sent", "Requirement", "Fits the shelf", "It fits a 40 cm shelf.", "proposed", { sent: true });
+  put("con:light", "Constraint", "Light", "Under 4 kg.", ""); put("q:many", "Question", "How many trays?", "How many trays?", "asked", { mine: true });
+  const may = (r) => (role === "viewer" ? [] : r.withdrawn ? ["put-back"] : r.kind === "Question" ? (r.status === "asked" ? ["answer"] : []) : r.sent && r.status === "proposed" ? (role === "owner" ? ["accept", "drop"] : [])
+    : r.kind === "Decision" ? [...(r.mine && r.status === "proposed" ? ["answer"] : []), "change", ...(r.status === "accepted" ? ["replace"] : []), "withdraw"] : ["change", "withdraw"]);
+  const mark = (r) => JSON.stringify([r.name, r.words, r.status, !!r.withdrawn]);
+  const record = (id) => { const r = all.get(id); return r && { id, kind: r.kind, name: r.name, ...(r.status ? { status: r.status } : {}), ...(r.withdrawn ? { withdrawn: true } : {}), props: { name: r.name, [WORDS[r.kind]]: r.words, rationale: r.why, ...(r.answer ? { answer: r.answer } : {}), status: r.status }, people: [], links_in_all: 0, links: r.by ? [{ type: "OBSOLETES", out: false, id: r.by, kind: "Decision", name: all.get(r.by).name }] : [],
+    ...(may(r).length ? { may: may(r), mark: mark(r) } : {}), ...(r.rests.length ? { rests: r.rests } : {}), ...(r.answered ? { answered: { words: r.answered, by: "Ann", on: "2026-12-29" } } : {}) }; };
+  const made = (kind, b, status) => { const id = `${kind === "Decision" ? "dec" : "req"}:new${++n}`; put(id, kind, b.words.trim().split("\n")[0], b.words, status, { why: b.why }); return id; };
+  const needs = { decide: "why it was decided", change: "why it is changed", withdraw: "why it is withdrawn", replace: "why it is replaced", accept: "why it is accepted", drop: "why it is not taken over" };
+  const acts = {
+    decide: (b) => made("Decision", b, "accepted"), need: (b) => made("Requirement", b, "proposed"),
+    change(b, r) { if (b.name) r.name = b.name; else if (r.name === r.words) r.name = b.words; r.words = b.words; r.why += `\n\nChanged: ${b.why}`; },
+    withdraw(b, r) { r.withdrawn = true; }, replace(b, r) { r.withdrawn = true; r.by = made("Decision", b, "accepted"); }, "put-back"(b, r) { delete r.withdrawn; },
+    answer(b, r) { if (r.kind === "Question") { r.status = "answered"; r.answer = b.words; } else r.answered = b.words; }, accept(b, r) { r.status = "accepted"; }, drop(b, r) { r.status = "dropped"; },
+  };
+  window.asked = []; window.sent = []; window.next = "";
+  window.Clerk = { load: async () => {}, session: { getToken: async () => (window.next === "signed out" ? null : "tok") } };
+  const answer = (status, body) => ({ status, ok: status < 300, json: async () => body });
+  window.fetch = async (url, o) => {
+    asked.push(url);
+    if (o.method === "POST") {
+      const act = url.split("/").pop(), b = JSON.parse(o.body), what = window.next, r = all.get(b.id); window.next = "";
+      sent.push({ act, ...b });
+      if (act === "take-back") { const { id, before } = undo.get(b.save); all.clear(); for (const [k, v] of before) all.set(k, v); return answer(200, { said: ["Taken back."], ...(all.has(id) ? { record: record(id) } : {}) }); }
+      if (what === "theirs") { r.words = "Under 6 kg."; r.name = "Light"; }
+      if (r && b.mark !== mark(r) && !done.has(b.save)) return answer(409, { error: "Somebody else changed this since you opened it. Nothing of yours is saved yet.", clash: { what: "record", name: r.name, now: { name: r.name, words: r.words, status: r.withdrawn ? "withdrawn" : r.status }, mark: mark(r) } });
+      if (!done.has(b.save)) {
+        if (b.words !== undefined && !b.words.trim()) return answer(400, { error: "Say what it is." });
+        if (needs[act] && !b.why.trim()) return answer(400, { error: `Say ${needs[act]}.` });
+        const before = structuredClone([...all]), id = acts[act](b, r) ?? b.id; undo.set(b.save, { id, before }); done.set(b.save, id);
+      }
+      if (what === "lost") throw new TypeError("the connection was lost");
+      return answer(200, { said: [`Said: ${act}.`], record: record(done.get(b.save)) });
+    }
+    if (url === at) return answer(200, { design: { name: "Watering", id: "abc" }, may_change: role !== "viewer", more: [{ kind: "Question", count: 1 }], rows: [...all.values()].filter((r) => r.kind !== "Question").map(({ id, kind, name, status, withdrawn }) => ({ id, kind, name, ...(status ? { status } : {}), ...(withdrawn ? { withdrawn } : {}) })),
+      waiting: role === "viewer" ? [] : [...all.values()].filter((r) => (r.mine && ["asked", "proposed"].includes(r.status) && !r.answered) || (r.sent && r.status === "proposed" && role === "owner")).map((r) => ({ id: r.id, kind: r.kind, name: r.name, why: r.kind === "Question" ? "question" : r.kind === "Decision" ? "decision" : "received" })) });
+    if (url === at + "/kind?kind=Question") return answer(200, { rows: [{ id: "q:many", kind: "Question", name: "How many trays?", status: all.get("q:many").status }] });
+    const id = decodeURIComponent(url.split("record?id=")[1] ?? "");
+    return all.has(id) ? answer(200, { record: record(id) }) : answer(404, { error: "There is no such record." });
+  };
+}
+
 const parts = {
+  /* What a person decides, asks for and answers, on the records and above the list. */
+  async deciding(b, check) {
+    let page; const open = async (record, kind = "Decision", role = "owner", how = {}) => { page = await b.open({ design: "abc", more: `&view=records&kind=${kind}${record ? `&record=${record}` : ""}`, before: `(${wordsFlo2})(${JSON.stringify(role)})`, ...how }); await b.until(record ? "document.querySelector('#panel .actions')" : "document.querySelector('#rows li')"); };
+    const says = () => b.run("document.querySelector('#panel').innerText"), part = () => b.run("document.querySelector('#entering')?.innerText ?? ''"), sent = () => b.run("sent.at(-1)"), rows = () => b.run("[...document.querySelectorAll('#rows .record')].map((e)=>e.innerText.replace(/\\s+/g,' ')).join(' | ')");
+    const field = (words) => page.locator("form.entering label", { hasText: words }).locator("input, textarea").first(), write = async (words, text) => { await field(words).fill(text); };
+    const press = async (words) => { await page.locator("form.entering button, #entering button, #added button", { hasText: new RegExp(`^${words}$`) }).first().click(); }, closed = () => b.until("![...document.querySelectorAll('form.entering')].some((f)=>f.querySelector('h3'))"), wait = (words) => b.until(`document.body.innerText.includes(${JSON.stringify(words)})`);
+    const buttons = () => b.run("[...document.querySelectorAll('#entering > .actions button')].map((x)=>x.textContent).join()");
+
+    await open("dec:tin");
+    check("a decision that counts can be changed, replaced and withdrawn", (await buttons()) === "Change,Replace with a new one,Withdraw", await buttons());
+    await press("Change");
+    check("what rests on it is said before it is changed", /These rest on it.*tank \(component\).*and 2 more/s.test(await part()) && (await field("What it says").inputValue()) === "The tank is made of tin." && (await field("Its name").inputValue()) === "Tin", await part());
+    await write("What it says", "The tank is made of zinc."); await press("Save");
+    check("the reason is asked for, and what was typed stays", await wait("Say why it is changed.") && (await field("What it says").inputValue()) === "The tank is made of zinc.");
+    await write("Why it is changed", "Tin rusts."); await b.shot("13-change"); await press("Save"); await closed();
+    check("what is sent is what was typed, with the words it was read with", plain((({ act, id, words, why, name, mark }) => [act, id, words, why, name, JSON.parse(mark)[1]])(await sent())) === plain(["change", "dec:tin", "The tank is made of zinc.", "Tin rusts.", "Tin", "The tank is made of tin."]), plain(await sent()));
+    check("the new words stand there at once", /made of zinc/.test(await says()) && /Changed: Tin rusts/.test(await says()), await says());
+    await press("Withdraw"); check("what rests on it is said before it is withdrawn", /These rest on it/.test(await part()));
+    await write("Why it is withdrawn", "It is bought."); await press("Withdraw"); await closed();
+    check("withdrawn, it says so and can be put back", /Decision · withdrawn/.test(await says()) && (await buttons()) === "Put back", await says());
+    check("and it leaves the list", await b.until("![...document.querySelectorAll('#rows .record')].some((e)=>/^Tin/.test(e.innerText))"), await rows());
+    await press("Put back"); await press("Put back"); await closed();
+    check("put back, it counts again, and no reason was asked", !/withdrawn/.test((await says()).split("\n")[2] ?? "") && (await buttons()).startsWith("Change") && (await sent()).why === "", await says());
+    await press("Replace with a new one"); await write("What is decided instead", "The tank is bought."); await write("Why", "Time."); await press("Replace"); await closed();
+    check("replaced, the new one stands beside it and in the list", /Withdrawn by\s+The tank is bought\./.test(await says()) && await b.until("[...document.querySelectorAll('#rows .record')].some((e)=>/^The tank is bought/.test(e.innerText))"), await says());
+    check("what was entered is listed, the last first", (await part()).match(/Said: [\w-]+/g)?.join() === "Said: replace,Said: put-back,Said: withdraw,Said: change", await part());
+    await press("Take back"); await b.until("(document.querySelector('#entering').innerText.match(/Said: /g)||[]).length===3");
+    check("and the last is taken back by itself", (await sent()).act === "take-back" && (await buttons()).startsWith("Change"), await buttons());
+
+    /* new ones, above the list */
+    await press("Add a decision"); check("a new decision is typed above the list, ready to type in", await b.run("document.activeElement===document.querySelector('#added textarea')"));
+    await write("What is decided", "The tray stands in the shade."); await write("Why", "It dried out."); await b.shot("13-added"); await press("Save"); await closed();
+    check("it is in the list as one that counts", await b.until("[...document.querySelectorAll('#rows .record')].some((e)=>/^The tray stands in the shade\\.\\s+accepted/.test(e.innerText))"), await rows());
+    check("and can be taken back there", /Said: decide\./.test(await b.run("document.querySelector('#added').innerText")));
+    await b.run("[...document.querySelectorAll('#rows .record')].find((e)=>/^The tray/.test(e.innerText)).click()"); await wait("It dried out.");
+    await press("Take back"); await b.until("![...document.querySelectorAll('#rows .record')].some((e)=>/^The tray/.test(e.innerText))");
+    check("taken back, it is gone, and the page shows none in its place", /Pick a record to read it/.test(await says()) && !/record=/.test(await b.run("location.search")), await says());
+    await b.run("[...document.querySelectorAll('#tabs button')].find((x)=>/^Requirements/.test(x.textContent)).click()"); await press("Add a requirement");
+    await write("What it must do", "It is quiet.\nAt night too."); await press("Save"); await closed();
+    check("a new requirement needs no reason and lands proposed", await b.until("[...document.querySelectorAll('#rows .record')].some((e)=>/^It is quiet\\.\\s+proposed/.test(e.innerText))") && plain([(await sent()).act, (await sent()).words, (await sent()).id ?? null]) === plain(["need", "It is quiet.\nAt night too.", null]), await rows());
+    await b.run("[...document.querySelectorAll('#tabs button')].find((x)=>/^Constraints/.test(x.textContent)).click()"); check("nothing else is added from the list", !(await b.run("document.querySelector('#added').innerText.trim()")));
+
+    /* one whose name is only its words */
+    await open("req:week", "Requirement"); await press("Change"); check("a name cut from the words is not asked for by itself", !(await field("Its name").count()), await part());
+    await write("What it says", "It lasts two weeks."); await write("Why it is changed", "Longer away."); await b.run("next='lost'"); await press("Save"); await wait("it is not known whether this was saved");
+    const first = await sent(); await press("Save again"); await closed(); check("an answer that never came: the very same is sent again", plain(await sent()) === plain(first) && /two weeks/.test(await says()), plain([first, await sent()]));
+
+    /* somebody else meanwhile */
+    await open("con:light", "Constraint"); await press("Change"); await write("What it says", "Under 3 kg."); await write("Why it is changed", "My back."); await b.run("next='theirs'"); await press("Save");
+    check("somebody else's words meanwhile are shown beside", await wait("It says now:") && /Light\s+Under 6 kg\./.test(await part()) && (await field("What it says").inputValue()) === "Under 3 kg.", await part());
+    await b.shot("13-clash"); await press("Mine stands"); await closed(); check("and mine stands on the person's word only", JSON.parse((await sent()).mark)[1] === "Under 6 kg." && /Under 3 kg\./.test(await says()), plain(await sent()));
+
+    /* what waits for them */
+    await open("q:many", "Question");
+    check("three things wait for the owner", (await b.run("document.querySelectorAll('#waiting li').length")) === 3, await b.run("document.querySelector('#waiting').innerText"));
+    await write("Your answer", "Six."); await press("Save my answer"); await b.until("!document.querySelector('#entering form')");
+    check("a question has its box, and is answered once", /answered/.test(await says()) && /Six\./.test(await says()) && await b.until("document.querySelectorAll('#waiting li').length===2"), await says());
+    await open("dec:lid"); check("an open decision has a box for the answer, beside the rest", (await field("Your answer").isVisible()) && (await buttons()) === "Change,Withdraw", await part());
+    await write("Your answer", "A lid of mesh."); await b.shot("13-answer"); await press("Save my answer"); await wait("It stays open until a chat settles it");
+    check("it stays open, with the answer on it", /Decision · proposed/.test(await says()) && /A lid of mesh\./.test(await part()) && !(await field("Your answer").count()), await says());
+    await press("Answer it anew"); await write("Your answer", "No lid."); await press("Save my answer"); await b.until("document.querySelector('#entering .said').textContent==='No lid.'");
+    check("and it can be answered anew", (await sent()).words === "No lid.");
+    await open("req:sent", "Requirement"); check("what another design sent is accepted or not", (await buttons()) === "Accept,Do not take it over");
+    await press("Accept"); await write("Why this design takes it over", "The shelf is there."); await press("Accept"); await closed(); check("accepted, it is a requirement like any other", /Requirement · accepted/.test(await says()) && (await buttons()) === "Change,Withdraw", await says());
+
+    /* begun and not saved */
+    await open("req:week", "Requirement"); await press("Change"); await write("What it says", "Half a sen"); await b.run("next='signed out'"); await press("Save"); await wait("you are not signed in");
+    await b.reload(); await b.until("document.querySelector('form.entering h3')"); check("what was typed is there again after signing in", (await field("What it says").inputValue()) === "Half a sen", await part());
+    await b.button("Cancel"); await b.run("[...document.querySelectorAll('#tabs button')].find((x)=>/^Decisions/.test(x.textContent)).click()"); await press("Add a decision"); await write("What is decided", "Half"); await b.run("next='signed out'"); await press("Save"); await wait("you are not signed in");
+    await b.reload(); await b.until("document.querySelector('#added form')"); check("and so is a new one", (await field("What is decided").inputValue()) === "Half"); await b.button("Cancel");
+    check("no id is on show", !/\b(req|dec|con|cmp|q):\w/.test(await b.run("document.body.innerText")));
+
+    await open("dec:lid", "Decision", "viewer"); check("who may only view it sees no buttons", !(await b.run("document.querySelector('#entering')")) && !(await b.run("document.querySelector('#added').childElementCount")), await says());
+    await open("req:sent", "Requirement", "editor"); check("what another design sent is the owner's to take", !(await b.run("document.querySelector('#entering')")), await says());
+    if (b.phones) {
+      await open("dec:lid", "Decision", "owner", { width: 390, height: 780, scale: 3, phone: true });
+      const fits = () => b.run("document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('form.entering textarea')].filter((x)=>x.offsetParent).every((x)=>x.getBoundingClientRect().width>250&&x.getBoundingClientRect().right<=innerWidth)");
+      await b.tap(await b.middle("#entering textarea")); await b.type("Mesh."); await b.shot("13-answer-phone"); check("on a phone the box has the width", await fits());
+      await b.tap(await b.middle("#entering .main")); check("and a tap answers", await wait("It stays open until a chat settles it"));
+      await b.press("#to-list"); await b.run("document.querySelector('#added button').click()"); await b.type("In the shade."); await b.shot("13-added-phone"); check("a new one is typed above the list there too", await fits() && (await b.run("document.querySelector('#added textarea').value")) === "In the shade.");
+    }
+    check("only what was refused on purpose is an error", b.troubles.every((t) => /40[049]/.test(t)), b.troubles.join(" | "));
+  },
+  /* The requirements a new design starts with, typed beside its drawing or without one. */
+  async needs(b, check) {
+    const flo2 = (how = "") => b.run(`(()=>{window.sent=[];window.Clerk={load:async()=>{},session:{getToken:async()=>'tok'}};window.fetch=async(url,o)=>{sent.push(JSON.parse(o.body));${how};return{status:201,ok:true,json:async()=>({design:{name:"Watering",id:"abc"}})}}})()`);
+    const areas = () => b.run("[...document.querySelectorAll('#needs textarea')].map((a)=>a.value)"), view = async (words) => b.run(`[...document.querySelectorAll('#views button')].find((x)=>x.textContent===${JSON.stringify(words)}).click()`), seen = () => b.run("document.getElementById('records').hidden+' '+document.getElementById('stage').hidden");
+    const page = await b.open({ drawing: pumps() }), write = (i, text) => page.locator("#needs textarea").nth(i).fill(text);
+    check("a drawing has two views, and starts in the drawing", (await b.text("#views")).replace(/\s+/g, " ") === "DrawingRequirements" && (await seen()) === "true false", await b.text("#views"));
+    await view("Requirements"); check("the other has a box for the first one, and the design's name", plain(await areas()) === plain([""]) && (await b.run("document.querySelector('#needs input').value")) === "Watering" && (await seen()) === "false true");
+    await write(0, "It lasts a week.\nWithout anybody."); await b.button("Add another"); check("the next box is ready to type in", await b.run("document.activeElement===[...document.querySelectorAll('#needs textarea')].at(-1)"));
+    await write(1, "It is quiet."); await b.button("Add another"); await b.shot("14-needs");
+    check("each letter is kept in this browser", plain(await b.run("JSON.parse(localStorage.getItem('flo2-drawing')).drawing.needs")) === plain(["It lasts a week.\nWithout anybody.", "It is quiet.", ""]) && /Kept in this browser/.test(await b.text("#kept")));
+    await b.reload(); await view("Requirements"); check("and is there again later", plain((await areas()).slice(0, 2)) === plain(["It lasts a week.\nWithout anybody.", "It is quiet."]));
+    await page.locator("#needs button", { hasText: "Remove" }).first().click(); check("one is removed", plain((await areas()).slice(0, 1)) === plain(["It is quiet."]), plain(await areas()));
+    await b.press("#undo"); check("and undo brings it back", (await areas())[0].startsWith("It lasts a week."), plain(await areas()));
+    await view("Drawing"); check("the drawing is as it was", (await seen()) === "true false" && (await b.run("page.design.top.boxes.length")) === 3);
+    await view("Requirements"); await flo2(); await page.locator("#needs .main").click(); await b.until("!!page.design.saved");
+    check("the list is saved with the drawing", plain((await b.run("sent"))[0].needs) === plain(["It lasts a week.\nWithout anybody.", "It is quiet.", ""]) && (await b.run("sent[0].top.boxes.length")) === 3, plain(await b.run("sent")));
+    check("and what to do next is said beside the drawing", (await b.text("#panel h2")) === 'Saved as "Watering"' && /and every requirement/.test(await b.text("#panel")) && (await seen()) === "true false", await b.text("#panel"));
+    await view("Requirements"); check("saved, the list can be read and not changed", await b.run("[...document.querySelectorAll('#needs input, #needs textarea')].every((x)=>x.readOnly)&&!document.querySelector('#needs button')"));
+
+    const unnamed = await b.open({ drawing: pumps() }); await b.run("page.design.top.boxes[0].name=' '"); await flo2(); await view("Requirements"); await unnamed.locator("#needs textarea").first().fill("It is quiet."); await unnamed.locator("#needs .main").click(); await sleep(150);
+    check("without a name nothing is sent, and the name is asked for there", /name first/.test(await b.text("#message")) && await b.run("sent.length===0&&document.activeElement===document.querySelector('#needs input')"), await b.text("#message"));
+    if (b.phones) {
+      const phone = await b.open({ width: 390, height: 780, scale: 3, phone: true }); await flo2();
+      check("with no drawing a phone says that a list can be typed", /start with its requirements/.test(await b.text("#empty")), await b.text("#empty"));
+      await view("Requirements"); await phone.locator("#needs input").fill("Seed tray"); await phone.locator("#needs textarea").first().fill("It lasts a week."); await b.shot("14-needs-phone");
+      check("nothing runs out of it", await b.run("document.documentElement.scrollWidth<=innerWidth&&document.querySelector('#needs textarea').getBoundingClientRect().width>300"));
+      await b.tap(await b.middle("#needs .main")); await b.until("!!page.design.saved");
+      const [ask] = await b.run("sent"); check("and a phone starts a design with a name and a list", plain([ask.needs, ask.top.boxes.length, ask.top.boxes[0].name]) === plain([["It lasts a week."], 1, "Seed tray"]) && /Saved as/.test(await b.text("#panel h2")), plain(ask));
+    }
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
   /* What was built and tested, entered on a capability's record, and its status that follows. */
   async entering(b, check) {
     let page; const open = async (may = true, how = {}) => { page = await b.open({ design: "abc", more: "&view=records&record=cap:fills", before: `(${enteredFlo2})(${may})`, ...how }); await b.until("document.querySelector('#panel h2')?.textContent==='fills'"); };

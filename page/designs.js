@@ -15,7 +15,7 @@ export const KINDS = {
 export const ABOUT = { asks: "What is this design for? (optional)", says: "What this design is for" };
 
 /* The most a design takes (flo2's gateway, drawing-table.ts). */
-export const MOST = { name: 80, text: 10000 };
+export const MOST = { name: 80, text: 10000, needs: 200 };
 
 /* At the top stands one part, the whole system, with the people and outside systems it deals with around it. Its parts go inside. Only a
    design that has no such part, or several, takes another part there. */
@@ -48,7 +48,7 @@ export function wordsOf({ purpose, does }) {
 export const newDrawing = () => ({ id: newId("drawing"), top: { boxes: [newBox("part", 0, 0)], wires: [] } });
 /* The same drawing under a new id, so that flo2 takes it for another design. */
 export const asAnother = (drawing) => { const { saved, ...rest } = drawing; return { ...rest, id: newId("drawing") }; };
-export const isUntouched = (drawing) => { const [b, ...more] = drawing.top.boxes; return !drawing.about && !more.length && !b.name && !b.text && !b.inside.boxes.length; };
+export const isUntouched = (drawing) => { const [b, ...more] = drawing.top.boxes; return !drawing.about && !drawing.needs?.some((t) => t.trim()) && !more.length && !b.name && !b.text && !b.inside.boxes.length; };
 
 /* A drawing from when parts could stand side by side at the top and the drawing had the name. One part that has the drawing's
    name, or where only one of the two is named, is the system; otherwise the parts go inside a new one. */

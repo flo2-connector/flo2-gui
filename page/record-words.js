@@ -17,6 +17,10 @@ const plain = (word) => word.replace(/_/g, " ");
 const STATUS = { in_progress: "being built", realized: "built", passing: "passed", failing: "failed", asked: "not answered yet" };
 export const statusOf = (r) => (r.idea ? "idea" : r.status ? STATUS[r.status] ?? plain(r.status) : "");
 
+export const statusInWords = (status) => STATUS[status] ?? plain(status);
+/* The field that holds what a record of a kind says, of the kinds whose words are changed here. */
+export const wordsKeyOf = (kind) => ({ Decision: "decision", Requirement: "statement", Constraint: "statement" })[kind];
+
 /* How a test was done, as a person picks it, the usual one first. */
 export const HOW = [["test", "Tried it out"], ["measurement", "Measured it"], ["inspection", "Looked it over"], ["observation", "Watched it in use"], ["demonstration", "Showed it at work"], ["analysis", "Worked it out"], ["simulation", "Simulated it"], ["review", "Had it reviewed"]];
 /* What came of a test, in a line. */

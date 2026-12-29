@@ -163,6 +163,29 @@ try {
       check(`${on}: a chat is told of it, the photo too`, /first urn/.test(toldAll) && /image\.jpg/.test(toldAll) && /meets the need/.test(toldAll), toldAll.slice(0, 1500));
       await b.button("Take back"); check(`${on}: the last is taken back`, await b.until("/Does it meet/.test(document.querySelector('#entering').innerText)"), await says());
       await b.shot("11-end-to-end-entered-" + on);
+      /* What is decided, asked for and answered there, and what a chat is told of it. */
+      await use0("add_decision", { id: "dec:pot", name: "Steel", kind: "choice", decision: "The pot is made of steel.", rationale: "It lasts.", status: "accepted" });
+      await use0("add_decision", { id: "dec:milk", name: "Milk or no milk?", kind: "choice", decision: "Milk needs a cold place.", rationale: "Nobody has said.", status: "proposed" });
+      const words2 = await b.open({ design: saved0.id, more: "&view=records&kind=Decision&record=dec:pot", fresh: false }), put = (words, text) => words2.locator("form.entering label", { hasText: words }).locator("input, textarea").first().fill(text), shut = () => b.until("![...document.querySelectorAll('form.entering h3')].length", 60000);
+      const button = (words) => words2.locator("form.entering button, #entering button, #added button", { hasText: new RegExp(`^${words}$`) }).first().click();
+      await at2("Steel"); await button("Change"); await put("What it says", "The pot is made of glass."); await put("Why it is changed", "So that one sees the coffee."); await button("Save");
+      check(`${on}: a decision says something else, and why`, (await shut()) && /made of glass/.test(await says()) && (await words("Decision")).some((x) => x.decision === "The pot is made of glass." && x.status === "accepted" && x.rationale.includes("So that one sees the coffee.")), await says());
+      await button("Withdraw"); await put("Why it is withdrawn", "It is bought."); await button("Withdraw"); check(`${on}: withdrawn, it no longer counts`, (await shut()) && /Decision · withdrawn/.test(await says()), await says());
+      await button("Take back"); check(`${on}: and taken back, it does again`, await b.until("!/withdrawn/.test(document.querySelector('#panel h2 + *').innerText)"), await says());
+      await button("Add a decision"); await put("What is decided", "It stands by the window."); await put("Why", "There is a socket."); await button("Save");
+      check(`${on}: a new decision counts at once, as this person's`, (await shut()) && (await words("Decision")).some((x) => x.decision === "It stands by the window." && x.status === "accepted"), await b.text("#added"));
+      await open("Milk or no milk?"); await at2("Milk or no milk?"); await put("Your answer", "No milk."); await button("Save my answer");
+      check(`${on}: an open decision is answered, and stays open for a chat`, (await b.until("/No milk\\./.test(document.querySelector('#entering .said')?.textContent)")) && (await words("Decision")).some((x) => x.name === "Milk or no milk?" && x.status === "proposed"), await says());
+      await b.run("[...document.querySelectorAll('#tabs button')].find((x)=>/^Requirements/.test(x.textContent)).click()"); await button("Add a requirement"); await put("What it must do", "Nobody burns their hand."); await button("Save");
+      check(`${on}: a requirement is typed, and is proposed`, (await shut()) && (await words("Requirement")).some((x) => x.statement === "Nobody burns their hand." && x.status === "proposed"), await b.text("#added"));
+      const heard = JSON.stringify(await chat("read_my_design_back", { design: saved0.id }));
+      check(`${on}: a chat is told of all of it`, ["made of glass", "It stands by the window", "No milk.", "Nobody burns their hand"].every((x) => heard.includes(x)), heard.slice(0, 2500));
+      await b.shot("13-end-to-end-decided-" + on);
+      /* A design begun with its requirements and no drawing. */
+      const bare2 = await b.open(); await b.run("[...document.querySelectorAll('#views button')].find((x)=>x.textContent==='Requirements').click()");
+      await bare2.locator("#needs input").fill(`Shed on ${on}`); await bare2.locator("#needs textarea").first().fill("It stays dry.\nIn winter too."); await bare2.locator("#needs .main").click(); await b.until("!!page.design.saved", 60000);
+      const shed = await b.run("page.design.saved?.id"), wants = shed && await chat("use_design_tool", { design: shed, tool: "scan_nodes", arguments: { node_type: "Requirement" } }), list = wants?.items ?? wants?.result?.items ?? [];
+      check(`${on}: a design begins with its requirements alone`, list.length === 1 && list[0].properties.statement === "It stays dry.\nIn winter too." && list[0].properties.status === "proposed", JSON.stringify(wants) + await b.text("#message"));
       /* In a hub, with another design that says it is a part of it, and that has a box for it. */
       await b.open(); await b.type(`Kitchen on ${on}`); await b.button("Save to flo2"); await b.until("!!page.design.saved");
       const kitchen = await b.run("page.design.saved.id"), hub = `River & "co" on ${on}`, use = (tool, args) => chat("use_design_tool", { design: kitchen, tool, arguments: args });
