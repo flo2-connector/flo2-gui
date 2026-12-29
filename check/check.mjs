@@ -1421,6 +1421,71 @@ const parts = {
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
   },
 
+  /* How every design of the made-up town stands. What waits is added to its files here; the shapes are those flo2-core exports. */
+  async standing(b, check) {
+    const read = (p) => JSON.parse(readFileSync(new URL("files/town/" + p, import.meta.url), "utf8")), hub = read("hub.json"), mill = read("mill/design.json"), grain = read("grain/design.json"), attic = read("attic/design.json"), alone = read("alone/design.json");
+    const add = (x, type, id, properties) => x.nodes.push({ node_type: type, node_id: id, properties }), join = (x, type, from, to, properties = {}) => x.edges.push({ edge_type: type, from_id: from, to_id: to, properties });
+    add(mill, "Contributor", "who:ann", { name: "Ann" });
+    add(mill, "Question", "question:oak", { question: "Oak or <i>elm</i>?", context_setter: "The wheel wears.", status: "asked", asked_of: "who:ann" });
+    add(mill, "Question", "question:old", { question: "Which river?", status: "answered", answer: "This one." });
+    add(mill, "Decision", "dec:stone", { name: "Which stone", decision: "Granite, it is proposed.", status: "proposed", kind: "choice" });
+    add(mill, "Decision", "dec:idea-sails", { name: "Sails as well", decision: "Some day.", status: "proposed", kind: "exploratory" });
+    add(mill, "Decision", "dec:idea-roof", { name: "A roof of slate", decision: "Ann is asked.", status: "proposed", kind: "exploratory" });
+    join(mill, "AUTHORED_BY", "dec:idea-roof", "who:ann", { role: "approver" });
+    add(mill, "Requirement", "req:quiet", { name: "It is quiet", statement: "Nobody is woken.", status: "proposed" });
+    add(mill, "Requirement", "req:kept", { name: "It is kept", statement: "Yes.", status: "accepted" });
+    add(mill, "Requirement", "req:gone", { name: "It is red", statement: "No more.", status: "proposed" });
+    add(mill, "Decision", "dec:not-red", { name: "Not red", decision: "Any colour.", status: "accepted" }); join(mill, "OBSOLETES", "dec:not-red", "req:gone");
+    add(grain, "Requirement", "req:dry", { name: "It is dry", statement: "Always.", status: "proposed" });
+    const pin = (id, more) => Object.assign(hub.nodes.find((n) => n.node_id === id).properties, more);
+    pin("dep:mill", { design_export_hash: "sha256:before", design_export_seen_at: "2026-11-02" }); pin("dep:grain", { design_export_hash: grain.content_hash, design_export_seen_at: "2026-11-03" });
+    const asFile = (x, n) => ({ name: `${n}.json`, mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ content_hash: x.content_hash, ...x })) }), files = [hub, mill, grain, attic, alone].map(asFile);
+    const panel = () => b.text("#panel"), trail = () => b.text("#trail"), rows = () => b.run(`[...document.querySelectorAll("tbody tr")].map((r)=>[...r.children].slice(0,6).map((c)=>c.textContent).join("|"))`);
+    const pickRow = (name) => b.button(name), one = fileURLToPath(new URL(`out/flo2-gui-standing-${BROWSER}.html`, import.meta.url));
+    execFileSync("python3", [fileURLToPath(new URL("../one-file.py", import.meta.url)), one]);
+    const open = (more = {}) => b.open({ file: pathToFileURL(one).href + "?check", ...more });
+
+    await open(); await b.hand("some-files", files); await b.button("How every design stands");
+    check("the list is reached from the hub", (await trail()) === "The town›How every design stands" && (await b.run("document.getElementById('stage').hidden&&!document.getElementById('records').hidden")), await trail());
+    const seen = await rows();
+    check("each design has a row, the hub first, then the one with the most waiting", seen.join("\n") === ["The town|–|–|–|–|The hub itself", "Mill|1|2|1|1|Changed since", "Grain|–|–|1|–|The same", "Alone|–|–|–|–|Never looked", "Attic|–|–|–|–|Never looked", "Gear|?|?|?|?|File not handed over", "The lock|?|?|?|?|File not handed over"].join("\n"), seen.join(" / "));
+    const sum = await b.text("#sum");
+    check("the whole is said in words", sum === "Waiting for a person's word: 1 question, 2 decisions and 2 requirements, in 2 designs of 7. 1 design changed since the hub last looked. 2 files not handed over.", sum);
+    check("and how old it is, and what it does not show", /Read from 5 files last changed.*does not say whether its design was changed after/s.test(await b.text("#records")) && /Not on this page yet: what each design owes/.test(await b.text("#records")));
+    await pickRow("Mill");
+    const said = await panel();
+    check("picking one lists what waits, and for whom", /Questions asked: 1Oak or <i>elm<\/i>\?Put to Ann\.The wheel wears\./.test(said) && /Decisions to settle: 2/.test(said) && /A roof of slatePut to Ann/.test(said) && /Requirements to accept: 1It is quietNobody is woken/.test(said) && /Open ideas: 1Sails as well/.test(said), said);
+    check("what is settled, answered or withdrawn does not wait", !/Which river|It is kept|It is red/.test(said), said);
+    check("it says the design changed, and when the hub looked", /changed since the hub last looked.*last looked on 2026-11-02/.test(said), said);
+    check("words that hold HTML are shown as text", !(await b.run("!!document.querySelector('#panel i,#records i')")));
+    check("the picked row is marked, and keeps the keyboard", await b.run("document.activeElement.textContent==='Mill'&&document.activeElement.closest('tr').className==='here'&&document.activeElement.ariaPressed==='true'"));
+    await b.shot("24-standing");
+    await b.button("Show it on the drawing");
+    check("it leads to the design on the drawing", (await trail()) === "The town" && /What uses what/.test(await panel()) && /^Mill/.test(await panel()), await panel());
+    const [x, y] = await b.where("4".repeat(16)); await b.click([x, y]);
+    check("and the drawing answers to a press again", /^Grain/.test(await panel()), await panel());
+    await b.stepBack();
+    check("Back returns to the list, with the same one picked", /How every design stands$/.test(await trail()) && /^Back to the listMill/.test(await panel()), await panel());
+    await pickRow("Gear");
+    check("one with no file says so", /not handed over, so what waits in it is not known/.test(await panel()), await panel());
+    await b.button("Show it on the drawing");
+    check("one that stands inside another is shown there", (await trail()) === "The town›Mill" && /^Gear/.test(await panel()), (await trail()) + (await panel()));
+    await b.press("#trail button");
+    await b.hand("some-files", [new URL("files/town/by-flo2-core.html", import.meta.url)].map(fileURLToPath));
+    check("a page flo2-core wrote does not say it, so the list is not offered", !(await panel()).includes("How every design stands"), await panel());
+    if (b.phones) {
+      await open({ width: 390, height: 780, scale: 3, phone: true }); await b.hand("some-files", files); await b.button("How every design stands");
+      check("on a phone the page itself does not scroll sideways", await b.run("document.documentElement.scrollWidth<=innerWidth&&document.getElementById('records').scrollWidth<=document.getElementById('records').clientWidth"));
+      check("and no heading is broken inside a word", await b.run("document.querySelector('thead').offsetHeight<90"), await b.run("document.querySelector('thead').offsetHeight"));
+      await b.shot("25-standing-phone"); await pickRow("Mill");
+      check("one design takes the place of the list", await b.run("getComputedStyle(document.getElementById('records')).display==='none'&&getComputedStyle(document.getElementById('panel')).display!=='none'"));
+      await b.button("Back to the list");
+      check("and the list comes back", await b.run("getComputedStyle(document.getElementById('records')).display!=='none'"));
+    }
+    check("it asked nothing of the network", b.requests.every((r) => /^(file|data|blob):/.test(r)), b.requests.join());
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+
   /* How long a letter takes in a big drawing. Run alone. */
   async size(b, check) {
     for (const count of [100, 300]) {

@@ -144,6 +144,11 @@ wrote. Both become the data flo2-core documents for its page of a hub (its `docs
 it"), and `page/tiers.js` makes the drawing of that, with the same places and wires as `GET /api/hub-drawings` gives. A place in it is
 kept after the `#` of the address. Nothing is saved: a reload forgets the files.
 
+The list "How every design stands" (`page/standing.js`) is read from exports alone; a page flo2-core wrote does not say it. In each design: the
+questions with status `asked`, and the decisions and requirements with status `proposed`, that no accepted decision has withdrawn. A proposed decision
+of the kind `exploratory` that was put to nobody is an open idea, and does not wait. "Changed since" is the hub's pin (`design_export_hash`) against the
+file's `content_hash`, as flo2-core's `upstream_status` has it. What a design owes is flo2-core's to work out, and is not on it.
+
 ## Changing a design in flo2
 
 What a person changes stays in this browser until they press "Save changes". The page holds the design as flo2 has it and as the person has

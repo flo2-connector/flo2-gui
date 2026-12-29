@@ -2,7 +2,7 @@
 import pathlib, re, subprocess, sys
 here = pathlib.Path(__file__).resolve().parent
 page = here / "page"
-FILES = ["elements", "designs", "hubs", "drawing", "exports", "tiers", "alone"]  # each after those it imports
+FILES = ["elements", "designs", "hubs", "drawing", "exports", "tiers", "standing", "alone"]  # each after those it imports
 
 
 def module(name):
