@@ -776,6 +776,13 @@ const parts = {
     const light = [await b.lightness("#panel input"), await b.lightness("#panel textarea"), await b.lightness("#panel select"), await b.lightness("#panel button"), await b.lightness("#about textarea")];
     check("every field, list and button is dark, as the page is", light.every((x) => x < 90), light.join());
 
+    /* The browser says what a double-click is, by the person's own setting: some allow a second between the two. */
+    await b.open({ drawing: pumps(), into: "sys" }); await b.click(await b.where("tank"), { count: 2, gap: 450 });
+    check("a slow double-click looks inside as well", (await b.run("page.path.join()")) === "sys,tank", await b.run("page.path.join()"));
+    await b.open({ drawing: pumps(), into: "sys" }); const at = await b.where("tank");
+    await b.click(at); await b.drag(at, [at[0] + 90, at[1] + 60], { wait: 0, count: 2 }); const moved = await b.where("tank");
+    check("a click and at once a drag moves the part, and does not look inside", (await b.run("page.path.join()")) === "sys" && Math.hypot(moved[0] - at[0] - 90, moved[1] - at[1] - 60) < 3, [await b.run("page.path.join()"), ...at, ...moved].join());
+
     /* Every step of the path can be pressed, whatever the width of the window. */
     const deep = pumps(), cramped = []; deep.top.boxes[0].inside.boxes[1].name = "The pump that takes water up the hill";
     for (const width of [360, 390, 620, 800, 1000, 1280]) {

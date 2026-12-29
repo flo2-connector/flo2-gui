@@ -53,15 +53,15 @@ export async function start(port, gateway, who) {
   b.keep = (text) => b.run(`localStorage.setItem("flo2-drawing", ${JSON.stringify(text)})`);
   b.close = () => page.close();
   b.run = (e) => inTime(e, page.evaluate(e));
-  b.click = async ([x, y], { count = 1, modifiers = 0 } = {}) => {
+  b.click = async ([x, y], { count = 1, modifiers = 0, gap = 60 } = {}) => {
     const held = HELD.filter(([bit]) => modifiers & bit).map(([, key]) => key);
     await page.mouse.move(x, y);
     for (const k of held) await page.keyboard.down(k);
-    for (let i = 1; i <= count; i++) { await page.mouse.down({ clickCount: i }); await sleep(40); await page.mouse.up({ clickCount: i }); await sleep(60); }
+    for (let i = 1; i <= count; i++) { await page.mouse.down({ clickCount: i }); await sleep(40); await page.mouse.up({ clickCount: i }); await sleep(gap); }
     for (const k of held) await page.keyboard.up(k);
     await sleep(120); await drawn(page);
   };
-  b.drag = async (a, c) => { await sleep(350); await page.mouse.move(...a); await page.mouse.down(); for (let i = 1; i <= 8; i++) { await page.mouse.move(a[0] + (c[0] - a[0]) * i / 8, a[1] + (c[1] - a[1]) * i / 8); await sleep(15); } await page.mouse.up(); await sleep(200); await drawn(page); };
+  b.drag = async (a, c, { wait = 350, count = 1 } = {}) => { await sleep(wait); await page.mouse.move(...a); await page.mouse.down({ clickCount: count }); for (let i = 1; i <= 8; i++) { await page.mouse.move(a[0] + (c[0] - a[0]) * i / 8, a[1] + (c[1] - a[1]) * i / 8); await sleep(15); } await page.mouse.up({ clickCount: count }); await sleep(200); await drawn(page); };
   b.wheel = async ([x, y], by) => { await page.mouse.move(x, y); await page.mouse.wheel(0, by); await sleep(150); await drawn(page); };
   b.key = async (k, modifiers = 0) => { await page.keyboard.press([...HELD.filter(([bit]) => modifiers & bit).map(([, key]) => key), k].join("+")); await sleep(100); await drawn(page); };
   /* One real key press per letter, as a hand does: a whole sentence put in as one change once hid that a field was thrown away

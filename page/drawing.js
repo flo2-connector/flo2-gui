@@ -92,7 +92,6 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
     title_text_font: TITLE_FONT, inner_text_font: FONT,
     processContextMenu() {}, copyToClipboard() {}, pasteFromClipboard() {}, processDrop() {}, showLinkMenu() {},
     deleteSelectedNodes: () => onDelete(),
-    onShowNodePanel: (node) => setTimeout(() => onOpen(node.box.id), 0), // after the library is done with the click
     onDrawBackground: dots,
   });
   view.ds.min_scale = 0.2; view.ds.max_scale = 3;
@@ -193,7 +192,7 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
   function show() {
     ours(() => {
       view.deselectAllNodes();
-      const lastClick = view.last_mouseclick; // clear() forgets it, and with it half of a double-click
+      const lastClick = view.last_mouseclick; // clear() forgets it, and the library needs it when the mouse comes up
       graph.clear();
       graph.attachCanvas(view);
       view.last_mouseclick = lastClick;
@@ -334,9 +333,10 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
   }
 
   /* Anywhere on a wire picks it; the library only answers on its middle dot. */
-  let pressedOn = null;
+  let pressedOn = null, pressedAt = null;
   view.onMouse = (e) => {
     if (e.which !== 1) return false;
+    pressedAt = [e.clientX, e.clientY];
     const p = [e.canvasX, e.canvasY];
     pressedOn = boxAt(p, 12) ? "box" : null;
     if (pressedOn || e.ctrlKey) return false;
@@ -345,7 +345,21 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
     if (picked && picked.wire) personPicked(null);
     return false;
   };
-  canvas.addEventListener("dblclick", (e) => { if (mayChange && !pressedOn) onBlank(...toLevel(e)); });
+
+  /* What is a double-click is for the browser to say, which goes by the person's own setting. The library has a limit of its own, 300 ms by
+     the clock when it comes to each press: that lost a slower hand's, and a slow computer's. So to it no press is a second one. */
+  const down = view.processMouseDown;
+  view.processMouseDown = function (e) {
+    this.last_mouseclick = -Infinity;
+    const result = down.call(this, e);
+    if (this.connecting_node) pressedOn = "point";
+    return result;
+  };
+  canvas.addEventListener("dblclick", (e) => {
+    if (!pressedOn && mayChange) onBlank(...toLevel(e));
+    const node = pressedOn === "box" && Math.hypot(e.clientX - pressedAt[0], e.clientY - pressedAt[1]) < 8 && boxAt(toLevel(e), 5); // further away, the box was moved
+    if (node) onOpen(node.box.id);
+  });
 
   /* A wire let go of over a box joins the two, wherever on the box that is. */
   const up = view.processMouseUp;
