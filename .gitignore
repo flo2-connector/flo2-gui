@@ -2,3 +2,4 @@ check/out/
 remote-out/
 __pycache__/
 node_modules/
+/flo2-gui.html

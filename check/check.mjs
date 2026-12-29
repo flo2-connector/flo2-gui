@@ -1,5 +1,8 @@
 // The page's own checks, in the browser BROWSER names. One part each, so they can run side by side; see all.sh.
 import { start, sleep, BROWSER } from "./browser.mjs";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const wire = (id, from, to, more = {}) => ({ id, from, to, name: "", text: "", flow: "forward", offers: "from", ...more });
 const box = (id, x, y, more = {}) => ({ id, kind: "part", name: id, text: "", x, y, inside: { boxes: [], wires: [] }, ...more });
@@ -1325,6 +1328,89 @@ const parts = {
     check("nothing was changed", (await b.run("JSON.stringify(page.design)")) === JSON.stringify(pumps()));
     await b.open({ width: 390, height: 780, scale: 3, phone: true });
     check("with no drawing, a phone says so and offers nothing to change", /There is no drawing here yet/.test(await b.text("#empty")) && await b.run("['save','clear','palette'].every(i=>document.getElementById(i).hidden)"));
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+
+  /* The page that works without flo2, from the exported files of a made-up town of six designs, which flo2-core wrote. The seventh, a lock, and
+     the eighth, a ring, are named and not there. */
+  async files(b, check) {
+    const at = (p) => fileURLToPath(new URL("files/town/" + p, import.meta.url)), pinned = ["mill", "grain", "attic", "alone"].map((d) => at(d + "/design.json"));
+    const panel = () => b.text("#panel"), trail = () => b.text("#trail"), lists = (n) => b.run(`([...document.querySelectorAll('#panel .list')][${n}]?.innerText??"").split('\\n').filter(Boolean).join()`);
+    const same = (one, other) => b.run(`JSON.stringify((function sorted(x){return Array.isArray(x)?x.map(sorted):x&&typeof x==="object"?Object.fromEntries(Object.keys(x).sort().map((k)=>[k,sorted(x[k])])):x})(${one}))`).then((x) => x === other);
+    const sorted = (x) => (Array.isArray(x) ? x.map(sorted) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sorted(x[k])])) : x);
+
+    /* The rules for reading an export are flo2-core's, written again: both must read the same files alike. */
+    await b.open({ more: "&files" });
+    const theirs = /id="designs">([^]*?)<\/script>/.exec(readFileSync(at("by-flo2-core.html"), "utf8"))[1];
+    const texts = JSON.stringify([at("hub.json"), ...pinned].map((p) => readFileSync(p, "utf8")));
+    await b.run(`import("./exports.js").then((x)=>{window.read=x.fromExports(${texts}.map(JSON.parse)).data.designs})`);
+    check("an export is read as flo2-core reads it", await same("read", JSON.stringify(sorted(JSON.parse(theirs).designs))), await b.run("JSON.stringify(read)"));
+
+    /* The one file, opened from the disk. */
+    const file = fileURLToPath(new URL(`out/flo2-gui-${BROWSER}.html`, import.meta.url));
+    execFileSync("python3", [fileURLToPath(new URL("../one-file.py", import.meta.url)), file]);
+    const open = (more = {}) => b.open({ file: pathToFileURL(file).href + "?check", ...more });
+    await open();
+    check("the one file opens from a disk, empty, and says what to do", /Hand over the exported files/.test(await panel()) && (await b.run("page.design")) === null && /flo2-gui \d{4}-|unknown version/.test(await panel()), await panel());
+    check("nothing on it changes a design or leads to flo2.io", await b.run("['palette','undo','redo','arrange','clear','save','open'].every((i)=>document.getElementById(i).hidden)&&!document.querySelector('a[href]')"));
+    await b.shot("20-files-empty");
+    await b.hand("some-files", [at("attic/design.json")]);
+    check("a design with nothing in it says so", /names no part/.test(await b.text("#empty")) && (await trail()) === "Attic", await b.text("#empty"));
+    await b.hand("some-files", [{ name: "x.json", mimeType: "application/json", buffer: Buffer.from('{"a":1}') }]);
+    check("what is no export is refused in words, and what was there stays", /no exported design/.test(await b.text("#message")) && (await trail()) === "Attic", await b.text("#message"));
+    await b.hand("some-files", [{ name: "x.json", mimeType: "application/json", buffer: Buffer.from('{"content_hash": "sha256:1", "edges": [') }]);
+    check("so is one that is cut short, by its name", /could not be read.*x\.json/.test(await b.text("#message")), await b.text("#message"));
+
+    await b.hand("some-files", [...pinned, at("gear/design.json"), at("hub.json")]);
+    check("the hub is told from its designs, whatever their order", (await trail()) === "The town" && (await lists(0)).split(",").sort().join() === "Alone,Attic,Grain,Mill,The lock", await lists(0));
+    check("a design named and not handed over is said", /Not among the files.*The lock/s.test(await panel()) && /Ring/.test(await panel()), await panel());
+    check("and what is named and is no design, and how old the files are", /Named, and no design: 1.*A rope maker/.test(await panel()) && /Read from 6 files last changed (on|between) \d{4}-\d\d-\d\d/.test(await panel()), await panel());
+    await b.shot("21-files-hub");
+    await b.run("page.drawing.pick(null)"); await b.click(await b.where("5".repeat(16)));
+    check("one whose place nobody said is marked", /No place recorded yet/.test(await panel()), await panel());
+    await b.click(await b.where("6".repeat(16)));
+    check("one a person said belongs to nothing is not", !/No place/.test(await panel()) && /1 part/.test(await panel()), await panel());
+    await b.click(await b.where("2".repeat(16)));
+    check("a design says how many designs and parts it holds", /2 designs inside\. 4 parts/.test(await panel()), await panel());
+    const was = await b.where("2".repeat(16)); await b.drag(was, [was[0] + 90, was[1] + 90]); await b.key("Delete");
+    check("nothing is moved or taken out", JSON.stringify(await b.where("2".repeat(16))) === JSON.stringify(was) && (await b.run("page.design.top.boxes.length")) === 5);
+
+    await b.click(was, { count: 2 });
+    check("looking inside shows the designs in it, and itself", (await trail()) === "The town›Mill" && (await lists(0)) === "Mill itself,Gear,Ring", await lists(0));
+    await b.button("Mill itself"); await b.button("Look at its parts");
+    check("its own box leads to its parts", (await trail()) === "The town›Mill›Mill itself" && (await lists(0)) === "house" && /not drawn on this page yet/.test(await panel()), await trail());
+    await b.into("2".repeat(16) + "/cmp:house");
+    check("a name that holds HTML is shown as text", (await lists(0)) === "<b>axle</b>,stone" && !(await b.run("document.querySelector('#panel b,#trail b')")), await lists(0));
+    await b.shot("22-files-parts");
+    await b.into("2".repeat(16) + "/cmp:axle"); await b.button("wheel"); await b.button("Its own design: Gear");
+    check("a part told in a design of its own leads there", (await trail()) === "The town›Mill›Gear" && (await lists(0)) === "tooth", await trail());
+    await b.stepBack();
+    check("the browser's Back button leads out again", (await trail()) === "The town›Mill›Mill itself›house›<b>axle</b>", await trail());
+    await b.press("#trail button");
+    check("and so does the trail", (await trail()) === "The town", await trail());
+    await b.button("Look at the hub's own parts");
+    check("the hub's own parts are there, without one that was withdrawn", (await lists(0)) === "The mill", await lists(0));
+    await b.button("The mill"); await b.button("Its own design: Mill");
+    check("and lead to the designs", (await trail()) === "The town›Mill", await trail());
+
+    await open();
+    await b.hand("some-files", pinned);
+    check("without the hub's own file, the designs nobody names are said, and that a file is missing", /Not of this hub.*its own file is missing/s.test(await panel()) && /Attic/.test(await panel()), await panel());
+    await b.hand("some-files", [at("hub.json")]);
+    check("a file picked later is added to them", (await trail()) === "The town" && !/Not of this hub/.test(await panel()) && /Read from 5 files/.test(await panel()), await panel());
+    await b.hand("some-files", [at("by-flo2-core.html")]);
+    check("a page flo2-core wrote is shown in place of what was there", (await trail()) === "The town" && /As written by flo2-core .* on \d{4}-/.test(await panel()), await panel());
+    const older = JSON.parse(readFileSync(at("hub.json"), "utf8")); older.content_hash = "sha256:other"; older.nodes.find((n) => n.node_type === "Project").properties.name = "Twice";
+    await b.hand("some-files", [{ name: "hub.json", mimeType: "application/json", buffer: readFileSync(at("hub.json")) }, { name: "twice.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(older)) }]);
+    check("of two files of one design the newer is shown, and the other is said", /Files not used: 1.*an older file of the same design/s.test(await panel()), await panel());
+    if (BROWSER === "chromium") {
+      await b.hand("a-folder", fileURLToPath(new URL("files/town", import.meta.url)));
+      check("a folder is looked through for them", /The town/.test(await trail()), await trail());
+    }
+    await b.reload();
+    check("a reload forgets the files", (await b.run("page.design")) === null);
+    if (b.phones) { await open({ width: 390, height: 780, scale: 3, phone: true }); await b.hand("some-files", [at("hub.json"), ...pinned]); check("it is looked at on a phone", /Tap one/.test(await panel()), await panel()); await b.shot("23-files-phone"); }
+    check("it asked nothing of the network", (await b.run("performance.getEntriesByType('resource').length")) === 0 && b.requests.every((r) => /^(file|data|blob):/.test(r)), b.requests.join());
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
   },
 

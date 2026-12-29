@@ -1,12 +1,8 @@
 /* What the page of a design and the page of a hub share: making things on the page, addresses and the way one was reached by, and the
    list to open something from. */
 import { myDesigns, myHubs, signIn } from "./flo2.js";
-
-export const $ = (id) => document.getElementById(id);
-export const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.flat(Infinity).filter((k) => k != null)); return n; };
-export const button = (textContent, onclick, more) => el("button", { type: "button", textContent, onclick, ...more });
-export const list = (items) => el("ul", { className: "list" }, items.map((b) => el("li", {}, b)));
-export const viewOnly = matchMedia("(pointer: coarse) and (hover: none)").matches; // a design is edited on a computer and viewed on a phone
+import { $, el, button, list, viewOnly, pathTo } from "./elements.js";
+export { $, el, button, list, viewOnly, pathTo };
 
 let quiet;
 export function say(text, { stay = false } = {}) { $("message").textContent = text; clearTimeout(quiet); if (!stay) quiet = setTimeout(() => ($("message").textContent = ""), 7000); }
@@ -24,17 +20,6 @@ export const addressOf = (where) => "?" + Object.entries({ ...where, ...(asked.h
 export const isHere = (to) => String(new URLSearchParams(to)) === String(new URLSearchParams(location.search));
 /* Another design in flo2: a hub's own opens as its hub. */
 export const openOther = ({ id, hub }) => addressOf(hub ? { hub: id } : { design: id });
-
-/* The boxes looked into to be inside this one, outermost first; none when it is not there, or can't be looked into. */
-export function pathTo(id, level) {
-  for (const b of level.boxes) {
-    if (!b.inside) continue;
-    if (b.id === id) return [id];
-    const further = pathTo(id, b.inside);
-    if (further.length) return [b.id, ...further];
-  }
-  return [];
-}
 
 /* The names passed on the way to here, outermost first: [{ name, href, before }], `before` being how many of them
    were passed before that page. They belong to this entry of the browser's history, so Back and
