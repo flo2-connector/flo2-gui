@@ -942,10 +942,15 @@ const parts = {
     await b.open({ drawing: pumps(), before: flo2({ "/api/designs": [{ status: 200, body: { designs: [{ name: "Watering", graphId: "abc", role: "owner" }, { name: "<b>Attic</b>", graphId: "a/b", role: "viewer" }] } }], [URL]: [design()] }) });
     await b.press("#open"); await sleep(100);
     check("their designs are listed by name, to open, also where the hubs can't be", /Your hubs could not be listed just now/.test(await b.text("#panel")) && JSON.stringify(await b.run("[...document.querySelectorAll('#panel .list a')].map((a)=>[a.textContent,a.getAttribute('href').replace('&check','')])")) === '[["<b>Attic</b>","?design=a%2Fb"],["Watering","?design=abc"]]', await b.text("#panel"));
-    await b.press("#panel .list li:nth-of-type(2) a"); await sleep(500);
-    check("one of them opens", (await b.text("#trail")) === "Watering", await b.text("#trail"));
-    await b.press("#open"); await sleep(100); await b.run("[...document.querySelectorAll('#panel a')].find((a)=>a.textContent==='Draw a new design').click()"); await sleep(500);
-    check("and the drawing in this browser is still there to go back to", await b.run("localStorage.getItem('flo2-drawing').includes('\"id\":\"d\"') && document.querySelector('#kept').textContent==='Kept in this browser'"));
+    await b.led(() => b.press("#panel .list li:nth-of-type(2) a"));
+    check("one of them opens", await b.until("document.querySelector('#trail').textContent==='Watering'"), await b.text("#trail"));
+    /* Both lead to a page that is loaded anew: waited for, and not given half a second, which a busy machine takes longer than
+       (fact:root-cause-a-firefox-check-reads-the-kept-line-half-a-second-after-a-page-load-2026-12-29). What is kept and what is said
+       are asked apart, so that a failure tells which. */
+    await b.press("#open"); await b.until("[...document.querySelectorAll('#panel a')].some((a)=>a.textContent==='Draw a new design')");
+    await b.led(() => b.link("Draw a new design"));
+    check("and the drawing in this browser is still there to go back to", await b.run("localStorage.getItem('flo2-drawing').includes('\"id\":\"d\"')"));
+    check("which the page says", await b.until("document.querySelector('#kept').textContent==='Kept in this browser'"), await b.text("#kept"));
 
     /* The owner looked for Add on a phone: the page had taken it away and said nowhere why; and a narrow window on a computer had none either
        (flo2-gui's design, fact:root-cause-a-phone-hides-every-way-to-change-a-saved-design-and-does-not-say-so-2026-12-27). */
