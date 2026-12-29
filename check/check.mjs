@@ -939,7 +939,7 @@ const parts = {
     await b.button("Sign in");
     check("someone not signed in is asked to, and brought back here", await b.run("sentTo.signInForceRedirectUrl===location.href && asked.length===0"));
 
-    await b.open({ drawing: pumps(), before: flo2({ "/api/designs": [{ status: 200, body: { designs: [{ name: "Watering", graphId: "abc", role: "owner" }, { name: "<b>Attic</b>", graphId: "a/b", role: "viewer" }] } }], [URL]: [design()] }) });
+    const tab = await b.open({ drawing: pumps(), before: flo2({ "/api/designs": [{ status: 200, body: { designs: [{ name: "Watering", graphId: "abc", role: "owner" }, { name: "<b>Attic</b>", graphId: "a/b", role: "viewer" }] } }], [URL]: [design()] }) });
     await b.press("#open"); await sleep(100);
     check("their designs are listed by name, to open, also where the hubs can't be", /Your hubs could not be listed just now/.test(await b.text("#panel")) && JSON.stringify(await b.run("[...document.querySelectorAll('#panel .list a')].map((a)=>[a.textContent,a.getAttribute('href').replace('&check','')])")) === '[["<b>Attic</b>","?design=a%2Fb"],["Watering","?design=abc"]]', await b.text("#panel"));
     await b.led(() => b.press("#panel .list li:nth-of-type(2) a"));
@@ -948,7 +948,7 @@ const parts = {
        (fact:root-cause-a-firefox-check-reads-the-kept-line-half-a-second-after-a-page-load-2026-12-29). What is kept and what is said
        are asked apart, so that a failure tells which. */
     await b.press("#open"); await b.until("[...document.querySelectorAll('#panel a')].some((a)=>a.textContent==='Draw a new design')");
-    await b.led(() => b.link("Draw a new design"));
+    await b.link("Draw a new design"); await tab.waitForURL((u) => !u.search, { timeout: 15000 }); // the page's bare address, where nothing says to a check that it has started
     check("and the drawing in this browser is still there to go back to", await b.run("localStorage.getItem('flo2-drawing').includes('\"id\":\"d\"')"));
     check("which the page says", await b.until("document.querySelector('#kept').textContent==='Kept in this browser'"), await b.text("#kept"));
 
