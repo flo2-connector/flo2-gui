@@ -10,10 +10,11 @@ browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. `hubInFl
 
 A drawing is plain data:
 
-    { id, about?, top: level, saved?: { name, id }, opened?: { name, id, mayChange, notDrawn, takenOut, waiting, partsElsewhere }, back?: [id, ...] }
+    { id, about?, needs?: [text], top: level, saved?: { name, id }, opened?: { name, id, mayChange, notDrawn, takenOut, waiting, partsElsewhere }, back?: [id, ...] }
     level = { boxes: [{ id, kind, name, text, x?, y?, designs?, inside?: level }], wires: [{ id, from, to, name, text, flow, offers, ends? }] }
 
 - `about` is what the person said the whole design is for, letter for letter. It is not there when they said nothing.
+- `needs`, in a new drawing, are the requirements the person typed beside it or in place of it (`page/needs.js`), one text each. An empty one means nothing.
 - `from` and `to` are box ids of the same level. `flow` is `forward`, `back` or `both`, as the wire is drawn. `offers` is
   `from` or `to`: which end offers the interface.
 - The order of `boxes` is kept and means something only to a page that says so. Chapters in an arc need it; a design does not.
@@ -36,8 +37,8 @@ it into the form above when it is opened; the old one is kept in the browser und
 
 ## Saving it to flo2
 
-`page/flo2.js` sends `{ id, about?, top }` to `POST /api/drawings` with the person's flo2.io sign-in. flo2's gateway checks it and
-makes the design: what each box and wire becomes is in its `drawing-table.ts`, and nowhere in this repository.
+`page/flo2.js` sends `{ id, about?, needs?, top }` to `POST /api/drawings` with the person's flo2.io sign-in. flo2's gateway checks it and
+makes the design: what each box and wire becomes is in its `drawing-table.ts`, and nowhere in this repository. Each of `needs` becomes a proposed requirement.
 
     201 { design: { name, id } }             made
     200 { design, already_saved: true }      made before, from this same drawing
@@ -68,7 +69,7 @@ one that is open; in the drawing's address it names the thing to pick once the d
     GET /api/design-records/<id>                    200 { design: { name, id }, may_change, rows, more: [{ kind, count }], waiting: [{ id, kind, name, why }] }
     GET /api/design-records/<id>/kind?kind=<kind>   200 { rows }          a kind that `more` counts
     GET /api/design-records/<id>/find?words=<words> 200 { ids }           those that say all the words, in any of their texts
-    GET /api/design-records/<id>/record?id=<id>     200 { record: { id, kind, name, status?, withdrawn?, props, people, links, links_in_all, proof? } }
+    GET /api/design-records/<id>/record?id=<id>     200 { record: { id, kind, name, status?, withdrawn?, props, people, links, links_in_all, proof?, may?, mark?, rests?, answered? } }
     GET /api/design-records/<id>/history?id=<id>    200 { since, touches: [{ at, by, app?, tool, wrote }], touches_in_all }
     400, 403, 404, 502, 503 { error }               `error` is a sentence for the person
 
@@ -78,6 +79,9 @@ one that is open; in the drawing's address it names the thing to pick once the d
 - The history is flo2's log of writes, which begins on `since`. It says that a write named the record and whether it wrote it, never what it changed.
 - `proof`, on a capability, is what stands behind its status: `{ made: [{ id, name, on? }], tests: [{ id, name, status, on?, out?, mark }], needs: [{ id, name, coverage? }] }`,
   the newest first. `mark` is another one when the test has another result.
+- `may` holds what this person may do to the record, of the acts below. It is not there when that is nothing. `mark` is of the record as it was
+  read, and goes back with the act. `rests` is `[{ id, kind, name }]`, what rests on it. `answered` is `{ words, by, on }`, the answer to an open
+  decision that no chat has taken up yet.
 
 ### What was built and tested
 
@@ -99,6 +103,24 @@ Entered on a capability's record (`page/entering.js`), each at once by its own b
 - `visit` is one opening of the page: all of it is one entry in the design's history and one note for the next chat, as for the drawing.
 - A file goes to the design first, by `PUT /api/files/<id>/<name>`, under a name that is free there, and then by that name in `file`.
 - Something typed and not saved stays while another record is looked at, and is kept in the tab when the person is sent to sign in.
+
+### What is decided, asked for and answered
+
+In the same file, on the record itself, and for a new one above the list. `take-back`, `visit`, `save`, the answers and what is done with them are as above.
+
+    POST /api/design-records/<id>/decide     { visit, save, words, why }                  a decision, which counts at once
+    POST /api/design-records/<id>/need       { visit, save, words, why }                  a requirement, proposed; `why` may be empty
+    POST /api/design-records/<id>/change     { visit, save, id, mark, words, name?, why }  a decision, a requirement or a constraint
+    POST /api/design-records/<id>/withdraw   { visit, save, id, mark, why }
+    POST /api/design-records/<id>/put-back   { visit, save, id, mark, why }               one that was withdrawn here; `why` may be empty
+    POST /api/design-records/<id>/replace    { visit, save, id, mark, words, why }        a decision, by a new one
+    POST /api/design-records/<id>/answer     { visit, save, id, mark, words }             a question, or an open decision, which stays open for the next chat
+    POST /api/design-records/<id>/accept     { visit, save, id, mark, why }               a requirement that another design sent
+    POST /api/design-records/<id>/drop       { visit, save, id, mark, why }
+      409 { error, clash: { what: "record", name, now: { name, words, status }, mark } }   the record was changed meanwhile; nothing is written
+
+- A record whose name is only the beginning of its words is changed by its words alone. `name` is sent when it has one of its own.
+- After a take-back there may be no `record`: what was new is gone, and the page shows none.
 
 ## Opening a hub
 

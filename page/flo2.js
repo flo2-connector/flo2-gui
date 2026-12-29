@@ -50,7 +50,7 @@ export function pressedBeforeSignIn() {
    again: they came back for their drawing. */
 export async function saveToFlo2(drawing, { back = false } = {}) {
   let answer;
-  try { answer = await ask("/api/drawings", { id: drawing.id, about: drawing.about, top: drawing.top }); } catch (e) { return { why: e.message }; }
+  try { answer = await ask("/api/drawings", { id: drawing.id, about: drawing.about, needs: drawing.needs, top: drawing.top }); } catch (e) { return { why: e.message }; }
   const { status, said } = answer;
   if (status === 401 && back) return { why: "Not saved: you are not signed in to flo2. Your drawing is still here. Press Save to flo2 when you want to sign in." };
   if (status === 401) { sessionStorage.setItem(RESUME, "1"); await signIn(); return { asked: true }; }
@@ -66,7 +66,7 @@ export const myHubs = async () => (await told("/api/hubs")).hubs;
 /* A hub in flo2, by the id of its own design or by its name: only opened, never saved to (docs/load-and-save.md). */
 export const hubInFlo2 = (hub) => ({ open: () => told(`/api/hub-drawings/${encodeURIComponent(hub)}`) });
 
-/* The records of a design in flo2, and what is entered there as built and tested (docs/load-and-save.md). */
+/* The records of a design in flo2, and what a person enters there (docs/load-and-save.md). */
 export function recordsInFlo2(design) {
   const get = (what = "") => told(`/api/design-records/${encodeURIComponent(design)}${what}`), about = (id) => `?id=${encodeURIComponent(id)}`;
   return {
@@ -75,7 +75,7 @@ export function recordsInFlo2(design) {
     find: async (words) => (await get(`/find?words=${encodeURIComponent(words)}`)).ids,
     record: async (id) => (await get(`/record${about(id)}`)).record,
     history: (id) => get(`/history${about(id)}`),
-    /* What came of it: { said, record? } when it is in the design, { clash, error } when somebody entered another result meanwhile. Else it
+    /* What came of it: { said, record? } when it is in the design, { clash, error } when somebody changed the same thing meanwhile. Else it
        throws a sentence for the person, with `unknown` on it when some of it may be in the design. Sending the same again is always safe. */
     async enter(act, body) {
       const { status, said } = await ask(`/api/design-records/${encodeURIComponent(design)}/${act}`, body);

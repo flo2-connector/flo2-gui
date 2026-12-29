@@ -4,6 +4,7 @@ import { KINDS, ABOUT, FLOWS, UNSAID, MOST, newId, kindsAt, systemOf, oneWhole, 
 import { changesBetween, howMany, putOnto, renamed, takeOut, setText, textIn, holdersOf, isIn, inWords, rootOf, wayOf } from "./changes.js";
 import { inBrowser, draftOf } from "./keep-in-browser.js";
 import { saveToFlo2, pressedBeforeSignIn, designInFlo2, whoIsIt } from "./flo2.js";
+import { needsOf } from "./needs.js";
 import { $, el, button, list, say, toSay, trouble, viewOnly, asked, addressOf, isHere, openOther, wayHere, wayOnFrom, goTo, linkTo, pathTo, showTrail, showViews, choose } from "./common.js";
 
 /* What the page is on: the drawing in this browser, or the design in flo2 its address names. */
@@ -18,6 +19,27 @@ const locked = () => viewOnly || sending || (wanted ? !design.opened?.mayChange 
 /* Why nothing can be changed here, for a person who looks for how; nothing while it can be. Whatever takes the changing away has its words here. */
 const whyNot = () => (wanted && design.opened && !design.opened.mayChange ? "It is shared with you to view, so it can't be changed here." : !viewOnly || (wanted && !design.opened) ? ""
   : wanted ? "To change this design, open it on a computer." : design.top.boxes.length ? "A phone can show this drawing but not change it." : "");
+/* A drawing that is not in flo2 yet has a second view, the requirements it starts with (needs.js), which a phone can fill in too. */
+let listing = false;
+const shut = () => sending || !!wanted || !!design.saved;
+const needs = needsOf({
+  design: () => { if (!design.top.boxes.length) design = newDrawing(); return design; }, system: () => systemOf(design), shut,
+  typed: () => { keep(); buttons(); trail(); }, step: () => step(), save: () => save(),
+});
+function views() {
+  if (wanted) return;
+  if (!needs.box.isConnected) $("records").append(needs.box);
+  const to = (words, yes) => (yes === listing ? el("span", { ariaCurrent: "page", textContent: words }) : button(words, () => show(yes)));
+  $("views").replaceChildren(to("Drawing", false), to("Requirements", true));
+  $("views").hidden = false;
+  $("records").hidden = !listing;
+  for (const id of ["stage", "panel"]) $(id).hidden = listing;
+  $("palette").hidden = listing || viewOnly;
+  for (const id of ["arrange", "fit"]) $(id).hidden = listing || (viewOnly && id === "arrange");
+  $("clear").hidden = viewOnly && !listing;
+  (listing ? $("records") : $("stage")).append($("message"));
+}
+function show(yes) { step(); listing = yes; go(); }
 const system = () => (wanted ? base && oneWhole(base) && design.top.boxes.find((b) => b.id === oneWhole(base).id) : systemOf(design)); // the one box that stays
 
 /* A design in flo2 is changed here first, and flo2 has it all when the person says so. `base` is the design as flo2 has it, as far as is
@@ -50,7 +72,7 @@ function keepPlace() {
 }
 function tellKept() {
   const n = unsaved();
-  $("kept").textContent = whyNot() || (!wanted ? (design.saved ? "Saved to flo2" : "Kept in this browser") : sent && !sending ? "Your last save may not be complete" : n ? `${n} ${n === 1 ? "change" : "changes"} not saved to flo2 yet` : keptAs);
+  $("kept").textContent = (!listing && whyNot()) || (!wanted ? (design.saved ? "Saved to flo2" : "Kept in this browser") : sent && !sending ? "Your last save may not be complete" : n ? `${n} ${n === 1 ? "change" : "changes"} not saved to flo2 yet` : keptAs);
   $("kept").className = "";
 }
 /* What is not in flo2 yet stays in this browser until it is. */
@@ -111,7 +133,7 @@ function buttons() {
   words("clear", design.saved ? "Start another" : "Start over");
   $("save").disabled = locked() || (!!wanted && !waits());
   words("save", sending ? "Saving…" : wanted ? "Save changes" : design.saved ? "Saved" : "Save to flo2");
-  $("empty").textContent = level().boxes.length ? "" : wanted && !design.opened ? "" : wanted && !path.length ? "This design has no parts yet, so there is nothing to draw." : viewOnly && !wanted ? "There is no drawing here yet.\nDraw one on a computer; a phone can show it but not change it."
+  $("empty").textContent = level().boxes.length ? "" : wanted && !design.opened ? "" : wanted && !path.length ? "This design has no parts yet, so there is nothing to draw." : viewOnly && !wanted ? "There is no drawing here yet.\nDraw one on a computer; a phone can show it but not change it. You can start with its requirements here: press Requirements above."
     : `Nothing inside "${nameOf(boxesOnPath().at(-1))}" yet.${locked() ? "" : "\nDouble-click anywhere to add a part."}`;
 }
 
@@ -182,9 +204,10 @@ function go(how) {
   drawing.allow({ change: !locked(), move: !locked() });
   $("message").textContent = "";
   if (wanted && design.opened && !isHere(here()) && asked.has("in")) { asked.delete("in"); history.replaceState(history.state, "", addressOf({ design: wanted })); } // no longer where it says
+  views(); if (listing) needs.show(how);
   trail(); about(); palette(); buttons(); panel(null);
-  if (whyNot()) tellKept();
-  drawing.open(level(), how); // last: it is fitted to the room these leave it
+  if (whyNot() || listing) tellKept();
+  if (!listing) drawing.open(level(), how); // last: it is fitted to the room these leave it
 }
 
 function trail() {
@@ -193,13 +216,13 @@ function trail() {
 }
 /* What the whole design is for, at every level. Where it can't be written and says nothing, there is no box. */
 const purpose = $("about").querySelector("textarea");
-purpose.oninput = () => { design.about = purpose.value || undefined; keep(); buttons(); };
+purpose.oninput = () => { if (!design.top.boxes.length && !wanted) design = newDrawing(); design.about = purpose.value || undefined; keep(); buttons(); };
 purpose.onchange = step;
 function about() {
-  const now = design.about ?? "", asks = sending || !locked();
+  const now = design.about ?? "", off = listing ? shut() : locked(), asks = sending || !off;
   $("about").hidden = !now && (!asks || (!!wanted && !design.opened));
   $("about").querySelector("span").textContent = asks && !wanted ? ABOUT.asks : ABOUT.says;
-  purpose.readOnly = locked(); purpose.maxLength = Math.max(MOST.text, now.length);
+  purpose.readOnly = off; purpose.maxLength = Math.max(MOST.text, now.length);
   if (purpose.value !== now) purpose.value = now;
 }
 function palette() {
@@ -304,7 +327,7 @@ function saved({ name, id }) {
   const ask = `Open my flo2 design "${name}". I drew it on flo2.io. Read it back to me, then ask me what it still needs.`;
   return [
     el("h2", { textContent: `Saved as "${name}"` }),
-    el("p", {}, "It is a new design of yours in flo2, with every box, wire and word. To go on, say this in a chat that has flo2 connected:"),
+    el("p", {}, "It is a new design of yours in flo2, with every box, wire and word" + (design.needs ? ", and every requirement" : "") + ". To go on, say this in a chat that has flo2 connected:"),
     ...toSay(ask),
     el("p", { className: "quiet" }, el("a", { href: "/account/", textContent: "Your designs" }), " lists it. ", el("a", { href: "/connect/", textContent: "Connect a chat" }), " if you have not yet."),
     el("p", { className: "quiet", textContent: "This picture stays as it was saved. The design itself is changed in a chat, or here once you open it:" }),
@@ -371,7 +394,7 @@ function wirePanel(w) {
 
 /* ---- saving it to flo2 ---- */
 async function save(how) {
-  if (locked()) return;
+  if (shut()) return;
   step();
   const system = systemOf(design);
   if (!/[\p{L}\p{N}]/u.test(system.name)) { nameIt("Give the whole system a name first: it becomes the name of the design."); return; }
@@ -385,6 +408,7 @@ async function save(how) {
     past.length = future.length = 0; last = JSON.stringify(design); // undo leads into what is now a design
     keep();
   }
+  if (made || savedAs) listing = false; // what comes next is said beside the drawing
   go({ keepView: true });
   if (made) return;
   if (!savedAs) { say(why, { stay: true }); return; }
@@ -488,7 +512,7 @@ function settle() {
   saveChanges();
 }
 
-function nameIt(words) { path = []; go(); pick({ boxes: [systemOf(design).id] }, true); say(words); }
+function nameIt(words) { path = []; if (listing || viewOnly) { listing = true; go({ focus: "name" }); say(words); return; } go(); pick({ boxes: [systemOf(design).id] }, true); say(words); }
 $("save").onclick = () => (wanted ? saveChanges() : save());
 addEventListener("pageshow", (e) => { if (e.persisted && sending) location.reload(); }); // back from signing in by the Back button
 
@@ -504,7 +528,7 @@ $("arrange").onclick = () => drawing.arrange();
 $("fit").onclick = () => drawing.fit();
 $("clear").onclick = () => {
   const was = design.saved;
-  step(); design = newDrawing(); path = []; changed(); go(); pick({ boxes: [systemOf(design).id] }, true);
+  step(); design = newDrawing(); path = []; changed(); go({ focus: "name" }); if (!listing) pick({ boxes: [systemOf(design).id] }, true);
   if (!was) say("Started over. Undo brings your drawing back, until you close this page.");
 };
 document.addEventListener("keydown", (e) => {
@@ -556,6 +580,6 @@ if (wanted) { if (left) document.title = `${design.opened.name} · flo2`; else $
 else if (left) tellKept();
 else if (!viewOnly) pick({ boxes: [systemOf(design).id] }, true);
 if (!wanted && (failed || (left && left.said))) say(failed ? failed.message : left.said, { stay: true });
-if (!wanted && pressedBeforeSignIn() && left && !viewOnly) save({ back: true });
+if (!wanted && pressedBeforeSignIn() && left) save({ back: true });
 place.onChangedElsewhere((next) => { if (sending) return; take(next); tellKept(); say("This drawing was changed in another tab. This is how it is now."); });
 if (asked.has("check")) window.page = { get design() { return design; }, get path() { return path; }, drawing, look: lookInside };
