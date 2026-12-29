@@ -137,6 +137,13 @@ the level, so a reload and the browser's Back come to the same place. In a desig
 - Going from one drawing to another is going to another address. The names passed on the way belong to that entry of the browser's history
   (`common.js`), and stand before the trail of what is opened.
 
+## From files, without flo2
+
+`?files`, and the one file `one-file.py` makes, open what a person hands over: exports of designs (`export_graph` writes them), or a page flo2-core
+wrote. Both become the data flo2-core documents for its page of a hub (its `docs/interfaces/10`, "What a page holds, for a program that draws
+it"), and `page/tiers.js` makes the drawing of that, with the same places and wires as `GET /api/hub-drawings` gives. A place in it is
+kept after the `#` of the address. Nothing is saved: a reload forgets the files.
+
 ## Changing a design in flo2
 
 What a person changes stays in this browser until they press "Save changes". The page holds the design as flo2 has it and as the person has

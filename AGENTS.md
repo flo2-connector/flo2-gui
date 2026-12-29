@@ -17,10 +17,12 @@
 The page at flo2.io where a person sees, starts and changes a design as boxes and wires. An author or a DM is meant to change a
 story's parts on the same page later, so nothing about designs goes in the drawing part.
 
-- `page/`: the page. Plain files, no build step. `start.js` picks one of four by the address: `page.js`, a design and the drawing in this
+- `page/`: the page. Plain files, no build step. `start.js` picks one of five by the address: `page.js`, a design and the drawing in this
   browser; `records.js` (`&view=records`), the same design as its records, with its words in `record-words.js` and what is entered there, in `entering.js`: what was built and tested, and what is decided, asked for and answered; `hub.js`, a hub whose designs are the boxes, only to look at, with its words in `hubs.js`; or `story.js` (`?story`), a first look
   at how a story is told, only to look at, with its words and rules in `stories.js` and the made-up story it shows in `made-up-story.js`.
-  `common.js` holds what they share, the trail among it. `drawing.js` is the only file that touches the library that draws, and knows
+  The fifth, `alone.js` (`?files`), works without flo2: a person hands it the exported files of a hub, and looks. `exports.js` reads them by
+  flo2-core's own rules, which the check `files` holds it to; `tiers.js` makes the drawing; `one-file.py` puts it all in one HTML file.
+  `common.js` holds what they share, the trail among it, and `elements.js` what `alone.js` shares too. `drawing.js` is the only file that touches the library that draws, and knows
   nothing of designs. `designs.js` holds the names and rules of designs, and `needs.js` the list of requirements a new one can start with. `keep-in-browser.js` is the first place a drawing is
   opened from and saved to; `docs/load-and-save.md` says what any such place must do. `changes.js` tells what
   a person changed in a design that is in flo2, and puts it onto the design as it is now. `flo2.js`
@@ -36,6 +38,7 @@ story's parts on the same page later, so nothing about designs goes in the drawi
 - `trials/`: throwaway trials that answered a design question. Do not build on them.
 
     python3 serve.py            # the page at http://localhost:8770/, under flo2.io's own page policy
+    python3 one-file.py         # flo2-gui.html: the page that works without flo2, in one file; never commit one with a design in it
     check/all.sh [chromium] [firefox] [webkit]     # node 22, python 3 and Playwright's browsers; its first lines give the ready-made image
 
 flo2.io serves a copy of `page/`, at `/account/draw/`. flo2's repository holds that copy and names the commit here that it is of: a change

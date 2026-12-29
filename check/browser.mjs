@@ -26,7 +26,7 @@ export async function start(port, gateway, who) {
   /* Whether this comes to be true, within 5 s or the time given: for what another tab, or an answer from flo2, brings about. */
   b.until = async (e, within = 5000) => { for (const t = Date.now(); Date.now() - t < within; await sleep(20)) if (await b.run(e)) return true; return false; };
   /* A new tab. fresh: false opens it in the same browser as the last one, so with whatever that left behind. */
-  b.open = async ({ width = 1280, height = 760, scale = 1, phone = false, fresh = true, drawing, into, design, hub, story, more = "", before } = {}) => {
+  b.open = async ({ width = 1280, height = 760, scale = 1, phone = false, fresh = true, drawing, into, design, hub, story, more = "", before, file } = {}) => {
     if (fresh) { await context?.close(); context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, isMobile: phone, hasTouch: phone }); }
     b.troubles.length = b.requests.length = 0;
     page = await context.newPage();
@@ -34,7 +34,7 @@ export async function start(port, gateway, who) {
     page.on("console", (m) => { if (m.type() === "error") b.troubles.push("log: " + m.text()); });
     page.on("request", (r) => b.requests.push(r.url()));
     if (before) await b.before(before);
-    for (let i = 0; ; i++) try { await page.goto(b.address + (design ? "&design=" + design : hub ? "&hub=" + hub : story ? "&story" : "") + more); break; } catch (e) { if (i === 40) throw e; await sleep(50); } // until serve.py is there
+    for (let i = 0; ; i++) try { await page.goto(file ?? b.address + (design ? "&design=" + design : hub ? "&hub=" + hub : story ? "&story" : "") + more); break; } catch (e) { if (i === 40) throw e; await sleep(50); } // until serve.py is there
     await ready();
     if (drawing) { await b.keep(typeof drawing === "string" ? drawing : JSON.stringify({ format: 2, drawing })); await b.reload(); }
     if (into) await b.into(into);
@@ -44,6 +44,8 @@ export async function start(port, gateway, who) {
   b.before = (script) => page.addInitScript(script);
   /* Look inside, and wait until that has been drawn. */
   b.into = async (id) => { await b.run(`page.drawing.pick(null);page.look(${JSON.stringify(id)})`); await sleep(150); await drawn(page); };
+  /* Hand files over in the field with this id, as the browser's own window for picking them does. */
+  b.hand = async (id, files) => { await page.setInputFiles("#" + id, files); await sleep(150); await drawn(page); };
   b.use = (tab) => { page = tab; return page.bringToFront(); };
   b.reload = async () => { await page.reload(); await ready(); };
   /* After something that leads to another address, or the browser's own Back: until that page is there. */
