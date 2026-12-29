@@ -13,12 +13,19 @@ function fnv1a(text) {
   return h.toString(16).padStart(16, "0");
 }
 
-/* What is drawn of one design, and what it pins. */
-function read({ graph_id, nodes, edges }) {
+/* The records of a design by type, in the order of their ids: all of them, and those no accepted decision has withdrawn. */
+export function recordsOf({ nodes, edges }) {
   const of = (type) => nodes.filter((n) => n.node_type === type).sort((a, b) => lessThan(a.node_id, b.node_id));
   const accepted = new Set(of("Decision").filter((n) => n.properties.status === "accepted").map((n) => n.node_id));
   const withdrawn = new Set(edges.filter((e) => e.edge_type === "OBSOLETES" && accepted.has(e.from_id)).map((e) => e.to_id));
   const live = (type) => of(type).filter((n) => !withdrawn.has(n.node_id));
+  return { of, live, accepted };
+}
+export const pinsOf = (exported) => recordsOf(exported).of("Resource").filter((n) => n.properties.resource_type === "design-dependency");
+
+/* What is drawn of one design, and what it pins. */
+function read(exported) {
+  const { graph_id, edges } = exported, { live, accepted } = recordsOf(exported);
   const holders = new Map();
   for (const e of edges) if (e.edge_type === "CONTAINS") holders.set(e.to_id, [...(holders.get(e.to_id) ?? []), e.from_id].sort(lessThan));
 
@@ -29,7 +36,7 @@ function read({ graph_id, nodes, edges }) {
   const isUnder = (id, over) => { for (let at = id; at !== undefined; at = within.get(at)) if (at === over) return true; return false; };
   for (const id of ids) { const holder = (holders.get(id) ?? []).find((h) => h !== id && ids.has(h)); if (holder && !isUnder(holder, id)) within.set(id, holder); }
 
-  const pins = of("Resource").filter((n) => n.properties.resource_type === "design-dependency"), toldIn = new Map();
+  const pins = pinsOf(exported), toldIn = new Map();
   for (const pin of pins) {
     const design = words(pin.properties.dependency_graph_id);
     if (design) for (const h of holders.get(pin.node_id) ?? []) toldIn.set(h, [...new Set([...(toldIn.get(h) ?? []), design])]);
