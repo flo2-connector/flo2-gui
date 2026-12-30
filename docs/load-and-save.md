@@ -69,11 +69,13 @@ one that is open; in the drawing's address it names the thing to pick once the d
     GET /api/design-records/<id>                    200 { design: { name, id }, may_change, rows, more: [{ kind, count }], waiting: [{ id, kind, name, why }] }
     GET /api/design-records/<id>/kind?kind=<kind>   200 { rows }          a kind that `more` counts
     GET /api/design-records/<id>/find?words=<words> 200 { ids }           those that say all the words, in any of their texts
-    GET /api/design-records/<id>/record?id=<id>     200 { record: { id, kind, name, status?, withdrawn?, props, people, links, links_in_all, proof?, may?, mark?, rests?, answered? } }
+    GET /api/design-records/<id>/record?id=<id>     200 { record: { id, kind, name, status?, withdrawn?, props, people, links, links_in_all, proof?, may?, mark?, rests?, answered?, carried?, carries? } }
     GET /api/design-records/<id>/history?id=<id>    200 { since, touches: [{ at, by, app?, tool, wrote }], touches_in_all }
     400, 403, 404, 502, 503 { error }               `error` is a sentence for the person
 
-- A row is `{ id, kind, name, status?, withdrawn?, idea?, touched?: { at, by }, boxes?: [{ id, name }], failed? }`. `boxes` are the parts that carry it.
+- A row is `{ id, kind, name, status?, withdrawn?, idea?, touched?: { at, by }, boxes?: [{ id, name, direct? }], pieces?, carries?, inside_carries?, in?, failed? }`. `boxes` are the parts that carry it;
+  `direct` where it was given to the part itself and no capability is named yet. `pieces` is how many a requirement is split into. On a component
+  `carries` counts its requirements, `inside_carries` says that something inside it has one, and `in` names what it is in.
 - `why` is `question`, `decision` or `received`: a question put to this person, a decision that names them, a need another design sent.
 - A link is `{ type, out, id, kind, name, coverage?, note? }`; `out` says it goes from this record. The sentences for them are in `page/record-words.js`.
 - The history is flo2's log of writes, which begins on `since`. It says that a write named the record and whether it wrote it, never what it changed.
@@ -82,6 +84,9 @@ one that is open; in the drawing's address it names the thing to pick once the d
 - `may` holds what this person may do to the record, of the acts below. It is not there when that is nothing. `mark` is of the record as it was
   read, and goes back with the act. `rests` is `[{ id, kind, name }]`, what rests on it. `answered` is `{ words, by, on }`, the answer to an open
   decision that no chat has taken up yet.
+- `carried`, on a requirement, is `{ mark, boxes: [{ id, name, through: [{ id, name, made, tests, also }] }], pieces: [{ id, name, boxes }] }`: `through` are the
+  capabilities of that box that meet it, none where it was given to the box itself, each with the names of what was made for it, of its tests, and of
+  the other requirements it meets. `carries`, on a component, is `[{ id, name, through: [name] }]`.
 
 ### What was built and tested
 
@@ -121,6 +126,21 @@ In the same file, on the record itself, and for a new one above the list. `take-
 
 - A record whose name is only the beginning of its words is changed by its words alone. `name` is sent when it has one of its own.
 - After a take-back there may be no `record`: what was new is gone, and the page shows none.
+
+### Which boxes carry a requirement
+
+The form is in `page/allocating.js`; `entering.js` keeps and saves it like the others.
+
+    POST /api/design-records/<id>/allocate   { visit, save, id, mark, boxes: [id], behind: [{ box, to }] }
+    POST /api/design-records/<id>/split      { visit, save, id, mark, boxes: [id], behind: [{ box, to }], pieces: [{ box, words }] }
+      409 { error, clash: { what: "record", name, now: { name, words, status, boxes: [name] }, mark } }   it was changed or given to others meanwhile
+
+- `boxes` are all that are to carry it, so one that is left out loses it. `mark` is the one in `carried`.
+- `behind` says of each box that loses it what becomes of the capabilities there that meet it: they go along into the box `to`, with their tests and
+  what was made, or, `to` being empty, stay and no longer meet this requirement. flo2 refuses a save that leaves this out. With no box ticked they stay.
+- A box with no capability for it is given the requirement itself. That never counts as met: the next chat asks which capability does the work.
+- A split makes a proposed requirement for each box, joined to the whole one, which stays as it is. One that is split is not split again.
+- After a clash nothing can simply stand over theirs, for the boxes are others now: "Go on from there" reads it again and keeps the person's ticks.
 
 ## Opening a hub
 

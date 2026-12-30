@@ -1,9 +1,10 @@
 /* What a person enters on a design's records, each form saved by its own button at once: on a capability what shows it is built or tested, with
-   the question that follows a test that passed; on a decision, requirement or constraint its new words, its withdrawal, its answer; and a decision or a requirement that is new.
+   the question that follows a test that passed; on a decision, requirement or constraint its new words, its withdrawal, its answer; on a requirement the boxes that are to carry it; and a decision or a requirement that is new.
    What was just entered can be taken back. Who may do what, and which status follows, is flo2's to say (`may` on a record), never this page's.
    records.js puts it in the record and the list; what flo2 does with it is in docs/load-and-save.md. */
 import { el, button, trouble } from "./common.js";
 import { newId } from "./designs.js";
+import { allocateForm } from "./allocating.js";
 import { HOW, resultOf, oneOf, statusInWords, wordsKeyOf } from "./record-words.js";
 
 /* Whether a name is only the beginning of the words, as flo2 cuts one where nobody gave a name: then the words are all there is to change. */
@@ -12,8 +13,8 @@ const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth(
 const NEW = "";
 
 /* `design`: its id; `flo2`: recordsInFlo2 of it; `day`: a date in words; `saved(record)`: something was entered, and this is the record as it is now;
-   `redraw()`: show this part again, in the record and above the list; `gone(id)`: a record that was new is taken back. */
-export function entering({ design, flo2, day, saved, redraw, gone }) {
+   `redraw()`: show this part again, in the record and above the list; `gone(id)`: a record that was new is taken back; `boxes()`: the design's boxes as the list has them. */
+export function entering({ design, flo2, day, saved, redraw, gone, boxes }) {
   const visit = newId("visit"), DRAFT = `flo2-entering-${design}`;
   const forms = new Map(); // the form begun on each record, by its id: it stays as it is while the person looks at another record
   const done = []; // what this visit entered, the last first: { of, at, save, said, isNew }; `at`: where its form stood
@@ -70,8 +71,9 @@ export function entering({ design, flo2, day, saved, redraw, gone }) {
   }
 
   /* A form: its fields, what it sends, and what it does when flo2 does not simply take it. `at`: the record it is about, or where a new one is
-     typed; `file`: what goes with it; `mine(what, mark)`: puts into what is sent that it is to stand over what somebody else wrote; `theirs(now)`: that, in words. */
-  function form(at, { title, act, id: of, shown, fields, first, body, was, file, mine, theirs, label = "Save", stays, after }) {
+     typed; `file`: what goes with it; `mine(what, mark)`: puts into what is sent that it is to stand over what somebody else wrote; `theirs(now)`: that, in words;
+     `as()`: the act, where what is filled in decides it; `renew(record, act, typed)`: the same form over the record as it is now, where nothing can simply stand over it. */
+  function form(at, { title, act, id: of, shown, fields, first, body, was, file, mine, theirs, as, renew, label = "Save", stays, after }) {
     const message = el("div", { role: "status" }), save = button(label, () => go(), { className: "main" }), cancel = button("Cancel", close, { hidden: !!stays });
     const its = el("form", { className: "entering", oninput: () => { its.typed = true; }, onsubmit: (e) => { e.preventDefault(); go(); } }, title ? el("h3", { textContent: title }) : null, shown, message, el("div", { className: "actions" }, save, cancel));
     let id = newId("save"), sending = false, told; // `told`: what was sent and may be in the design: only the very same is sent again
@@ -84,7 +86,7 @@ export function entering({ design, flo2, day, saved, redraw, gone }) {
       try {
         told ??= { ...body(), ...((name) => (name ? { file: name } : {}))(await file?.name()) };
         if (more.mark) mine(told, more.mark);
-        out = await send(act, { ...told, save: id, ...(of ? { id: of } : {}) }, at);
+        out = await send(as?.() ?? act, { ...told, save: id, ...(of ? { id: of } : {}) }, at);
       } catch (e) {
         /* Not known whether it is in: the fields stay shut, so that what is sent again is the same. */
         if (!e.unknown) { told = undefined; lock(false); }
@@ -96,7 +98,14 @@ export function entering({ design, flo2, day, saved, redraw, gone }) {
       if (!out.clash) { after?.(told); close(); return; }
       told = undefined; id = newId("save"); lock(false);
       message.replaceChildren(el("p", { textContent: out.error }), el("p", { className: "said", textContent: theirs(out.clash.now) }),
-        el("div", { className: "actions" }, button("Mine stands", () => go({ mark: out.clash.mark })), button("Theirs stands", () => { close(); flo2.record(of).then(saved, () => {}); })));
+        renew ? el("div", { className: "actions" }, button("Go on from there", () => again(message))) : el("div", { className: "actions" }, button("Mine stands", () => go({ mark: out.clash.mark })), button("Theirs stands", () => { close(); flo2.record(of).then(saved, () => {}); })));
+    }
+    async function again(message) {
+      try {
+        const now = await flo2.record(of), mine = fields.state.value;
+        forms.delete(at); saved(now);
+        if (now.may?.includes(act)) renew(now, act, mine);
+      } catch (e) { message.replaceChildren(...trouble(e)); }
     }
     /* Somebody sent to sign in finds what they typed again; a file they picked they pick again. */
     const keep = () => sessionStorage.setItem(DRAFT, JSON.stringify({ of: at, act, was, values: Object.fromEntries(Object.entries(fields).map(([k, x]) => [k, x.type === "radio" ? x.checked : x.value])) }));
@@ -105,7 +114,7 @@ export function entering({ design, flo2, day, saved, redraw, gone }) {
       sessionStorage.removeItem(DRAFT);
       for (const [k, x] of Object.entries(fields)) if (k in back.values) { if (x.type === "radio") x.checked = back.values[k]; else x.value = back.values[k]; x.dispatchEvent(new Event(x.tagName === "SELECT" ? "change" : "input")); }
     }
-    its.first = first;
+    its.first = first; its.fields = fields;
     forms.set(at, its);
     return its;
   }
@@ -170,8 +179,12 @@ export function entering({ design, flo2, day, saved, redraw, gone }) {
       return on(r, { title: "Do not take it over", label: "Do not take it over", first: reason, fields: { reason }, shown: [resting(r), field("Why not", reason)], body: () => ({ mark: r.mark, why: reason.value }) });
     },
   };
-  const DOES = { change: "Change", replace: "Replace with a new one", withdraw: "Withdraw", "put-back": "Put back", accept: "Accept", drop: "Do not take it over" };
-  const does = (r, act) => form(r.id, { act, ...FORMS[act](r) });
+  FORMS.allocate = (r) => {
+    const { theirs, ...its } = allocateForm(r, { boxes: boxes(), words: r.props.statement ?? r.name, area });
+    return { id: r.id, ...its, theirs: (now) => `It says now:\n${theirs(now)}`, renew: (is, act, typed) => { const f = does(is, act); f.fields.state.value = typed; f.typed = true; start(f); } };
+  };
+  const DOES = { allocate: (r) => (r.carried?.boxes.length ? "Change its boxes" : "Give it to a box"), change: "Change", replace: "Replace with a new one", withdraw: "Withdraw", "put-back": "Put back", accept: "Accept", drop: "Do not take it over" };
+  const doing = (r, a) => (typeof DOES[a] === "function" ? DOES[a](r) : DOES[a]), does = (r, act) => form(r.id, { act, ...FORMS[act](r) });
   /* The box for an answer stands there by itself: it is what the record waits for. */
   const answerAt = (r) => `${r.id}#answer`, anew = new Set();
   function answer(r) {
@@ -184,9 +197,9 @@ export function entering({ design, flo2, day, saved, redraw, gone }) {
       r.may?.includes("answer") && !anew.has(r.id) ? button("Answer it anew", () => { anew.add(r.id); redraw(); forms.get(answerAt(r)).first.focus(); }) : null];
   }
   function wordsPart(r) {
-    const may = (r.may ?? []).filter((a) => DOES[a]), asks = r.may?.includes("answer") && (!r.answered || anew.has(r.id)), back = JSON.parse(sessionStorage.getItem(DRAFT) || "null");
+    const may = Object.keys(DOES).filter((a) => r.may?.includes(a) && (a !== "allocate" || r.carried)), asks = r.may?.includes("answer") && (!r.answered || anew.has(r.id)), back = JSON.parse(sessionStorage.getItem(DRAFT) || "null");
     if (back?.of === r.id && !forms.has(r.id)) { if (may.includes(back.act)) does(r, back.act); else sessionStorage.removeItem(DRAFT); }
-    const shown = [answered(r), asks ? forms.get(answerAt(r)) ?? answer(r) : null, forms.get(r.id) ?? (may.length ? el("div", { className: "actions" }, may.map((a) => button(DOES[a], () => start(does(r, a))))) : null), justEntered((d) => d.of === r.id)].flat().filter((x) => x != null);
+    const shown = [answered(r), asks ? forms.get(answerAt(r)) ?? answer(r) : null, forms.get(r.id) ?? (may.length ? el("div", { className: "actions" }, may.map((a) => button(doing(r, a), () => start(does(r, a))))) : null), justEntered((d) => d.of === r.id)].flat().filter((x) => x != null);
     return shown.length ? el("section", { id: "entering", ariaLabel: "What you can do with it" }, shown) : null;
   }
   /* A new one, typed above the list of its kind. */

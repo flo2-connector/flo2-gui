@@ -233,7 +233,131 @@ function wordsFlo2(role) {
   };
 }
 
+/* A flo2 that gives requirements to boxes, as flo2's own tests say it does. `window.next` says what becomes of the next thing sent. */
+function boxesFlo2(role, many) {
+  const at = "/api/design-records/abc", undo = new Map(), done = new Set(); let n = 0;
+  let d = { reqs: { "req:week": { name: "It lasts a week", words: "It lasts a week without anybody.", on: { "cmp:tank": ["cap:holds"] } }, "req:light": { name: "Light", words: "Under 4 kg.", on: { "cmp:tank": ["cap:holds"] } }, "req:quiet": { name: "It is quiet", words: "It is quiet.", on: {} } } };
+  const boxes = { "cmp:tray": ["Seed tray"], "cmp:tank": ["tank", "Seed tray"], "cmp:wick": ["wick", "Seed tray"], "cmp:lid": ["lid", "Seed tray"], ...Object.fromEntries(Array.from({ length: many }, (_, i) => ["cmp:b" + i, ["bay " + i]])) };
+  const isIn = (id, box) => Object.hasOwn(d.reqs[id].on, box), mark = (id) => JSON.stringify([d.reqs[id].words, d.reqs[id].on]), pieces = (id) => Object.keys(d.reqs).filter((x) => d.reqs[x].of === id);
+  const of = (box) => Object.keys(d.reqs).filter((id) => isIn(id, box));
+  const behind = { id: "cap:holds", name: "holds water", made: ["tank no. 1"], tests: ["Stood two weeks"] };
+  const record = (id) => {
+    if (boxes[id]) return { id, kind: "Component", name: boxes[id][0], props: { name: boxes[id][0] }, people: [], links_in_all: 0, links: of(id).filter((r) => !d.reqs[r].on[id].length).map((r) => ({ type: "SATISFIES", out: true, id: r, kind: "Requirement", name: d.reqs[r].name })), carries: of(id).map((r) => ({ id: r, name: d.reqs[r].name, through: d.reqs[r].on[id].map(() => "holds water") })) };
+    const r = d.reqs[id];
+    return r && { id, kind: "Requirement", name: r.name, status: r.of ? "proposed" : "accepted", props: { name: r.name, statement: r.words }, people: [], links_in_all: 0,
+      links: [...Object.keys(r.on).map((b) => (r.on[b].length ? { type: "SATISFIES", out: false, id: "cap:holds", kind: "Capability", name: "holds water", coverage: "full" } : { type: "SATISFIES", out: false, id: b, kind: "Component", name: boxes[b][0] })), ...pieces(id).map((p) => ({ type: "DECOMPOSES", out: false, id: p, kind: "Requirement", name: d.reqs[p].name }))],
+      ...(role === "viewer" ? {} : { may: ["change", "withdraw", "allocate"], mark: "words" }),
+      carried: { mark: mark(id), pieces: pieces(id).map((p) => ({ id: p, name: d.reqs[p].name, boxes: Object.keys(d.reqs[p].on).map((b) => boxes[b][0]) })), boxes: Object.keys(r.on).map((b) => ({ id: b, name: boxes[b][0], through: r.on[b].map(() => ({ ...behind, also: Object.keys(d.reqs).filter((x) => x !== id && d.reqs[x].on[b]?.length).map((x) => d.reqs[x].name) })) })) } };
+  };
+  function give(act, b) {
+    const r = d.reqs[b.id], leaves = Object.keys(r.on).filter((x) => !b.boxes.includes(x));
+    for (const x of leaves) if (r.on[x].length && b.boxes.length && !b.behind.some((g) => g.box === x)) return `Say whether "holds water" goes along or stays in "${boxes[x][0]}".`;
+    if (act === "allocate" && !leaves.length && b.boxes.every((x) => isIn(b.id, x))) return "Nothing is changed: these boxes carry it already.";
+    const on = Object.fromEntries(b.boxes.map((x) => [x, r.on[x] ?? []]));
+    for (const { box, to } of b.behind) if (to) { on[to] = r.on[box]; for (const o of Object.values(d.reqs)) if (o !== r && o.on[box]) { o.on[to] = o.on[box]; delete o.on[box]; } }
+    if (act === "allocate") { r.on = on; return; }
+    if (new Set(b.pieces.map((p) => p.words)).size < b.pieces.length) return "Two boxes would get the same words. Say what each of them is to do for it.";
+    r.on = {}; for (const p of b.pieces) d.reqs[`req:piece${++n}`] = { name: p.words, words: p.words, of: b.id, on: { [p.box]: on[p.box] } };
+  }
+  window.sent = []; window.next = "";
+  window.Clerk = { load: async () => {}, session: { getToken: async () => (window.next === "signed out" ? null : "tok") } };
+  const answer = (status, body) => ({ status, ok: status < 300, json: async () => structuredClone(body) });
+  window.fetch = async (url, o) => {
+    if (o.method === "POST") {
+      const act = url.split("/").pop(), b = JSON.parse(o.body), what = window.next; window.next = "";
+      sent.push({ act, ...b });
+      if (act === "take-back") { const { id, was } = undo.get(b.save); d = was; return answer(200, { said: ["Taken back."], record: record(id) }); }
+      if (what === "theirs") d.reqs[b.id].on = { ...d.reqs[b.id].on, "cmp:lid": [] };
+      if (!done.has(b.save) && b.mark !== mark(b.id)) return answer(409, { error: "Somebody else changed this since you opened it. Nothing of yours is saved yet.", clash: { what: "record", name: d.reqs[b.id].name, now: { name: d.reqs[b.id].name, words: d.reqs[b.id].words, status: "accepted", boxes: Object.keys(d.reqs[b.id].on).map((x) => boxes[x][0]) }, mark: mark(b.id) } });
+      if (!done.has(b.save)) { const was = structuredClone(d), no = give(act, b); if (no) return answer(400, { error: no }); undo.set(b.save, { id: b.id, was }); done.add(b.save); }
+      if (what === "lost") throw new TypeError("the connection was lost");
+      return answer(200, { said: [`Said: ${act}.`], record: record(b.id) });
+    }
+    if (url === at) return answer(200, { design: { name: "Seed tray", id: "abc" }, may_change: role !== "viewer", more: [], waiting: [], rows: [
+      ...Object.entries(d.reqs).map(([id, r]) => ({ id, kind: "Requirement", name: r.name, status: r.of ? "proposed" : "accepted", ...(Object.keys(r.on).length ? { boxes: Object.keys(r.on).map((b) => ({ id: b, name: boxes[b][0], ...(r.on[b].length ? {} : { direct: true }) })) } : {}), ...(pieces(id).length ? { pieces: pieces(id).length } : {}) })),
+      ...Object.entries(boxes).map(([id, [name, up]]) => ({ id, kind: "Component", name, carries: of(id).length, ...(up ? { in: up } : {}), ...(id === "cmp:tray" ? { inside_carries: true } : {}) }))] });
+    const it = record(decodeURIComponent(url.split("record?id=")[1] ?? ""));
+    return it ? answer(200, { record: it }) : answer(404, { error: "There is no such record." });
+  };
+}
+
 const parts = {
+  /* Which boxes carry a requirement: given, moved with what was done for it, split, and what stands on none. */
+  async allocating(b, check) {
+    let page; const open = async (record, { kind = "Requirement", role = "owner", many = 0, ...how } = {}) => { page = await b.open({ design: "abc", more: `&view=records&kind=${kind}${record ? `&record=${record}` : ""}`, before: `(${boxesFlo2})(${JSON.stringify(role)},${many})`, ...how }); await b.until(record ? "document.querySelector('#panel h3')" : "document.querySelector('#rows .record')"); };
+    const says = () => b.run("document.querySelector('#panel').innerText"), part = () => b.run("document.querySelector('#entering')?.innerText ?? ''"), sent = () => b.run("sent.at(-1)"), rows = () => b.run("[...document.querySelectorAll('#rows .record')].map((e)=>e.innerText.replace(/\\s+/g,' ')).join(' | ')");
+    const press = (words) => page.locator("#entering button", { hasText: new RegExp(`^${words}$`) }).first().click(), wait = (words) => b.until(`document.body.innerText.includes(${JSON.stringify(words)})`), closed = () => b.until("!document.querySelector('form.entering')");
+    const tick = (name) => page.locator(".ticks label", { hasText: new RegExp(`^${name}`) }).locator("input"), split = () => page.locator(".tick", { hasText: "Split it" }).locator("input"), piece = (name) => page.locator("form.entering label", { hasText: new RegExp(`^${name}$`) }).locator("textarea"), becomes = () => page.locator("form.entering select");
+    const buttons = () => b.run("[...document.querySelectorAll('#entering > .actions button')].map((x)=>x.textContent).join()"), carried = () => b.run("[...document.querySelectorAll('#panel h3')].find((h)=>h.textContent==='Carried by').nextSibling.innerText.replace(/\\s+/g,' ')");
+    const only = (words) => page.locator("#narrow label", { hasText: words }).locator("input"), tab = (kind) => b.run(`[...document.querySelectorAll('#tabs button')].find((x)=>x.textContent.startsWith(${JSON.stringify(kind)})).click()`);
+
+    /* the two lists */
+    await open();
+    check("each requirement says which box carries it", /It lasts a week accepted · carried by tank/.test(await rows()) && /It is quiet accepted · carried by no box/.test(await rows()), await rows());
+    await only("Carried by no box (1)").check(); check("those that stand on no box are listed by themselves", (await rows()).split(" | ").length === 1 && /^It is quiet/.test(await rows()), await rows());
+    await tab("Components"); check("and each box what it carries", /tank carries 2 requirements/.test(await rows()) && /Seed tray what is inside it carries requirements/.test(await rows()) && /lid carries no requirement/.test(await rows()), await rows());
+    await only("Carries no requirement (2)").check(); check("boxes that carry none are listed by themselves, and not one whose inside does", (await rows()).split(" | ").map((x) => x.split(" ")[0]).sort().join() === "lid,wick", await rows());
+
+    /* given to one with nothing named, and from there to the box */
+    await open("req:quiet"); check("on none, it can be given to one", (await buttons()) === "Give it to a box,Change,Withdraw" && (await carried()) === "No box yet.", await buttons());
+    await press("Give it to a box"); check("the boxes stand there with what they are in", /tank in Seed tray/.test(await part()) && !(await b.run("!!document.querySelector('.ticks input:checked')")) && !(await split().count()), await part());
+    await press("Save"); check("nothing ticked is told", await wait("Nothing is changed"));
+    await tick("lid").check(); await press("Save"); await closed();
+    check("what is sent is the box, and where it was", plain((({ act, id, boxes, behind, pieces }) => [act, id, boxes, behind, pieces ?? null])(await sent())) === plain(["allocate", "req:quiet", ["cmp:lid"], [], null]), plain(await sent()));
+    check("it says that no capability is named yet, and not that it is met", (await carried()) === "lid no capability named yet" && !/Met by/.test(await says()), await says());
+    check("and so does the list", await b.until("[...document.querySelectorAll('#rows .record')].some((e)=>/carried by lid \\(no capability named yet\\)/.test(e.innerText))"), await rows());
+    await b.run("[...document.querySelectorAll('#panel button.record')].find((x)=>x.textContent.startsWith('lid')).click()"); await wait("Requirements it carries"); check("the box shows it too", /Requirements it carries\s+It is quiet\s+no capability named yet/.test(await says()) && !/Meets/.test(await says()), await says());
+
+    /* moved: what was done for it */
+    await open("req:week"); check("one on a box can be moved", (await buttons()).startsWith("Change its boxes") && (await carried()) === "tank through holds water");
+    await press("Change its boxes"); check("the box that has it is ticked and stands first", await b.run("document.querySelector('.ticks label').textContent.startsWith('tank')&&document.querySelector('.ticks input').checked"));
+    await tick("tank").uncheck(); check("taken from all, what was done stays", /holds water · made: tank no\. 1 · tests: Stood two weeks · it also meets: Light/.test(await part()) && /It stays in tank, and no longer counts/.test(await part()) && !(await becomes().count()), await part());
+    await tick("wick").check(); check("moved, it is asked what becomes of it", (await becomes().locator("option").allTextContents()).join("|") === "Choose…|It goes along to wick, with what is listed here|It stays in tank, and no longer counts for this requirement", await part());
+    await b.shot("14-move"); await press("Save"); check("without an answer it is not moved, and the ticks stay", await wait("Say whether") && await tick("wick").isChecked() && !(await tick("tank").isChecked()));
+    await becomes().selectOption({ index: 1 }); await press("Save"); await closed();
+    check("it goes along when the person says so", plain([(await sent()).boxes, (await sent()).behind]) === plain([["cmp:wick"], [{ box: "cmp:tank", to: "cmp:wick" }]]) && (await carried()) === "wick through holds water", await says());
+    await press("Take back"); await b.until("!/Said: /.test(document.querySelector('#entering').innerText)"); check("and it is taken back", (await sent()).act === "take-back" && (await carried()) === "tank through holds water", await carried());
+    await press("Change its boxes"); await tick("tank").uncheck(); await tick("lid").check(); await becomes().selectOption({ index: 2 }); await press("Save"); await closed();
+    check("or it stays", plain((await sent()).behind) === plain([{ box: "cmp:tank", to: "" }]), plain(await sent()));
+
+    /* split */
+    await open("req:week"); await press("Change its boxes"); await tick("wick").check(); check("two boxes: a split is offered, and it is whole until it is taken", await split().isVisible() && !(await split().isChecked()) && /Left whole, each of these boxes carries all of it/.test(await part()), await part());
+    await split().check(); check("each piece starts with its words", (await piece("tank").inputValue()) === "It lasts a week without anybody." && (await piece("wick").inputValue()) === "It lasts a week without anybody.");
+    await press("Save"); check("the same words twice are told", await wait("Two boxes would get the same words"));
+    await piece("tank").fill("It holds water for a week."); await piece("wick").fill("It lifts water for a week."); await tick("lid").check(); check("a third box leaves what is typed", (await piece("tank").inputValue()) === "It holds water for a week." && await piece("lid").count() === 1); await tick("lid").uncheck();
+    await b.shot("14-split"); await press("Save"); await closed();
+    check("a piece for each is sent", plain([(await sent()).act, (await sent()).pieces]) === plain(["split", [{ box: "cmp:tank", words: "It holds water for a week." }, { box: "cmp:wick", words: "It lifts water for a week." }]]), plain(await sent()));
+    check("the whole one says that its pieces carry it", /Split into\s+It holds water for a week\.\s+carried by tank\s+It lifts water for a week\.\s+carried by wick/.test(await says()) && !/Carried by/.test(await says()) && (await says()).split("It lifts").length === 2, await says());
+    check("and it does not stand among those on no box", await b.until("[...document.querySelectorAll('#rows .record')].some((e)=>/It lasts a week\\s+accepted · split into 2/.test(e.innerText))"), await rows());
+    await press("Change its boxes|Give it to a box"); await tick("tank").check(); await tick("wick").check(); check("one that is split is not split again", !(await split().count())); await press("Cancel");
+
+    /* what goes wrong */
+    await open("req:quiet"); await press("Give it to a box"); await tick("wick").check(); await b.run("next='lost'"); await press("Save"); await wait("it is not known whether this was saved");
+    const first = await sent(); await press("Save again"); await closed(); check("an answer that never came: the very same is sent again", plain(await sent()) === plain(first) && /^wick/.test(await carried()), plain([first, await sent()]));
+    await open("req:week"); await press("Change its boxes"); await tick("wick").check(); await b.run("next='theirs'"); await press("Save");
+    check("somebody else moved it meanwhile: theirs is shown", await wait("It says now:") && /Carried by tank, lid/.test(await part()), await part());
+    await press("Go on from there"); await b.until("document.querySelectorAll('.ticks input:checked').length===2&&document.querySelector('.ticks label').textContent.startsWith('tank')"); check("and it goes on from how it is now, with the person's own ticks", await tick("wick").isChecked() && !(await tick("lid").isChecked()), await part());
+    await press("Save"); await closed(); check("then theirs is changed on the person's word", plain((await sent()).boxes) === plain(["cmp:tank", "cmp:wick"]) && (await carried()) === "tank through holds water wick no capability named yet", await carried());
+    await open("req:week"); await press("Change its boxes"); await tick("wick").check(); await split().check(); await piece("wick").fill("Half a sen"); await b.run("next='signed out'"); await press("Save"); await wait("you are not signed in");
+    await b.reload(); await b.until("document.querySelector('form.entering h3')"); check("what was ticked and typed is there again after signing in", await tick("wick").isChecked() && await split().isChecked() && (await piece("wick").inputValue()) === "Half a sen", await part()); await press("Cancel");
+
+    /* many boxes */
+    await open("req:quiet", { many: 40 }); await press("Give it to a box"); await page.locator("form.entering input[type=search]").fill("bay 3"); check("with many boxes, one is found by its name", (await b.run("[...document.querySelectorAll('.ticks label')].filter((x)=>x.offsetParent).length")) === 11);
+    await tick("bay 31").check(); await page.locator("form.entering input[type=search]").fill("lid"); check("and what is ticked stays in sight", (await b.run("[...document.querySelectorAll('.ticks label')].filter((x)=>x.offsetParent).map((x)=>x.textContent).join('|')")) === "bay 31|lid in Seed tray");
+    check("no id is on show", !/\b(req|cap|cmp):\w/.test(await b.run("document.body.innerText")));
+    await open("req:week", { role: "viewer" }); check("who may only view it sees where it is, and no button", (await carried()) === "tank through holds water" && !(await b.run("document.querySelector('#entering')")), await says());
+
+    if (b.phones) {
+      await open("req:week", { width: 390, height: 780, scale: 3, phone: true });
+      const fits = () => b.run("document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('form.entering textarea, form.entering select, .ticks label')].filter((x)=>x.offsetParent).every((x)=>x.getBoundingClientRect().width>200&&x.getBoundingClientRect().right<=innerWidth)");
+      const tap = async (it) => { await it.scrollIntoViewIfNeeded(); await it.tap(); };
+      await tap(page.locator("#entering button", { hasText: "Change its boxes" })); check("on a phone a box is as tall as a finger needs", await b.run("[...document.querySelectorAll('.ticks label')].every((x)=>x.offsetHeight>=34)"), await b.run("[...document.querySelectorAll('.ticks label')].map((x)=>x.offsetHeight).join()"));
+      await tap(tick("tank")); await tap(tick("wick")); await tap(tick("lid")); check("and the question fits", await fits()); await b.shot("14-move-phone");
+      await becomes().selectOption({ index: 1 }); await tap(split()); await piece("lid").fill("It shuts."); check("so do the pieces", await fits()); await b.shot("14-split-phone");
+      await tap(page.locator("#entering button", { hasText: /^Save$/ })); await closed(); check("and a tap saves it", (await sent()).act === "split");
+    }
+    check("only what was refused on purpose is an error", b.troubles.every((t) => /40[049]/.test(t)), b.troubles.join(" | "));
+  },
   /* What a person decides, asks for and answers, on the records and above the list. */
   async deciding(b, check) {
     let page; const open = async (record, kind = "Decision", role = "owner", how = {}) => { page = await b.open({ design: "abc", more: `&view=records&kind=${kind}${record ? `&record=${record}` : ""}`, before: `(${wordsFlo2})(${JSON.stringify(role)})`, ...how }); await b.until(record ? "document.querySelector('#panel .actions')" : "document.querySelector('#rows li')"); };
@@ -454,9 +578,9 @@ const parts = {
     check("what was touched today stands out, and what flo2 has no write of says nothing", (await b.run("document.querySelectorAll('#rows .fresh').length")) === 1 && !/touched/.test((await row("Nobody touched this")).replace("Nobody touched this", "")));
     check("what waits for the person comes first", /Waiting for you/.test(await b.text("#waiting")) && plain(await b.run("[...document.querySelectorAll('#waiting button')].map((e)=>e.innerText.split('\\n'))")) === plain([["How large is the tank?", "A question for you"], ["Which hose?", "A decision that names you"]]), await b.text("#waiting"));
     await b.shot("8-records");
-    await b.press("#narrow label input");
+    await b.press("#narrow label:last-child input");
     check("what was withdrawn comes back on asking, and says so", (await names()).includes("It has a bell") && /^It has a bell\s+withdrawn/.test(await row("It has a bell")), await row("It has a bell"));
-    await b.press("#narrow label input");
+    await b.press("#narrow label:last-child input");
     await b.run("(()=>{const s=document.querySelector('#narrow select');s.value='proposed';s.dispatchEvent(new Event('change'))})()");
     check("a status narrows it", plain(await names()) === plain(["It is <b>quiet</b>"]), plain(await names()));
     await b.run("(()=>{const s=document.querySelector('#narrow select');s.value='';s.dispatchEvent(new Event('change'))})()");

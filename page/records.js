@@ -1,7 +1,8 @@
 /* The page of a design's records: the second view of an open design, beside the drawing. The list by kind, what waits for the person, and one
-   record opened. A person enters there what was built and tested, what they decide, ask for and answer (entering.js). Words come from record-words.js, and flo2's answers from flo2.js. */
+   record opened. A person enters there what was built and tested, what they decide, ask for and answer (entering.js), and which boxes carry a requirement (allocating.js). Words come from record-words.js, and flo2's answers from flo2.js. */
 import { recordsInFlo2 } from "./flo2.js";
 import { $, el, button, list, say, trouble, asked, addressOf, wayHere, showTrail, showViews, choose } from "./common.js";
+import { LEFT, carriedInWords, carriedPart, shownAbove } from "./allocating.js";
 import { entering } from "./entering.js";
 import { LISTED, manyOf, oneOf, isDrawn, statusOf, textsOf, personOf, linksInWords, COVERAGE, didWhat, appOf, referenceTo, resultOf } from "./record-words.js";
 
@@ -9,11 +10,11 @@ const wanted = asked.get("design"), flo2 = recordsInFlo2(wanted);
 const MOST_ROWS = 200, LONG = 700, MANY_LINKS = 6, FRESH = 24 * 3600 * 1000;
 let all = { design: { name: "", id: wanted }, rows: [], more: [], waiting: [] };
 const others = new Map(); // the rows of the kinds that are not in the list, once read
-let kind = LISTED[0], status = "", found = null /* the ids whose text has the words typed */, withdrawn = false, whole = false, opened = asked.get("record");
+let kind = LISTED[0], status = "", found = null /* the ids whose text has the words typed */, withdrawn = false, left = false /* only what stands on no box, or the boxes that carry nothing */, whole = false, opened = asked.get("record");
 const ticked = new Set();
 
 const day = (at) => new Date(at).toLocaleDateString(undefined, { dateStyle: "medium" }), minute = (at) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-const enters = entering({ design: wanted, flo2, day, saved, redraw, gone });
+const enters = entering({ design: wanted, flo2, day, saved, redraw, gone, boxes: () => all.rows.filter((r) => r.kind === "Component" && !r.withdrawn) });
 const known = (id) => [all.rows, ...others.values()].flat().find((r) => r.id === id);
 const rowsOf = (k) => (LISTED.includes(k) ? all.rows.filter((r) => r.kind === k) : others.get(k) ?? []);
 const named = (r) => r.name || `A ${oneOf(r.kind).toLowerCase()} without a name`;
@@ -24,8 +25,9 @@ const words = el("input", { type: "search", placeholder: "Find by words", ariaLa
 const box = { waiting: el("section", { id: "waiting" }), tabs: el("div", { id: "tabs", role: "group", ariaLabel: "Kinds of record" }), narrow: el("div", { id: "narrow" }), added: el("section", { id: "added", ariaLabel: "Add one" }), picked: el("div", { id: "ticked", className: "actions" }), rows: el("ul", { id: "rows" }), below: el("p", { className: "quiet" }) };
 const statuses = el("select", { ariaLabel: "Status", onchange: () => { status = statuses.value; whole = false; rows(); } });
 const setAside = el("input", { type: "checkbox", onchange: () => { withdrawn = setAside.checked; tabs(); narrow(); rows(); } }), setAsideWords = el("span");
+const leftOver = el("input", { type: "checkbox", onchange: () => { left = leftOver.checked; whole = false; rows(); } }), leftOverWords = el("span");
 $("records").replaceChildren(box.waiting, box.tabs, box.narrow, box.added, box.picked, box.rows, box.below);
-box.narrow.replaceChildren(words, statuses, el("label", {}, setAside, setAsideWords));
+box.narrow.replaceChildren(words, statuses, el("label", {}, leftOver, leftOverWords), el("label", {}, setAside, setAsideWords));
 
 /* Names answer at once; what stands inside the texts is flo2's to find, and is added when it has. */
 const asksFor = () => words.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -55,13 +57,18 @@ function narrow() {
   if (!there.includes(status)) status = "";
   statuses.replaceChildren(new Option("Any status", ""), ...there.map((s) => new Option(s, s, false, s === status)));
   statuses.hidden = there.length < 2;
+  const over = LEFT[kind], many = over ? rowsOf(kind).filter(over.is).length : 0;
+  leftOverWords.textContent = `${over?.says} (${many})`;
+  leftOver.parentElement.hidden = !many && !(left && over);
+  if (!over) left = false;
+  leftOver.checked = left;
   setAsideWords.textContent = `Show withdrawn (${gone})`;
   setAside.parentElement.hidden = !gone;
 }
 const carriers = (boxes) => (boxes.length < 4 ? boxes : [...boxes.slice(0, 2), { name: `${boxes.length - 2} more` }]).map((b) => b.name).join(", ");
-const line = (r) => [r.withdrawn ? "withdrawn" : "", statusOf(r), r.boxes ? `${r.kind === "Requirement" ? "carried by" : "done by"} ${carriers(r.boxes)}` : ""].filter(Boolean).join(" · ");
+const line = (r) => [r.withdrawn ? "withdrawn" : "", statusOf(r), carriedInWords(r, carriers)].filter(Boolean).join(" · ");
 function rows() {
-  const its = shownOf(kind).filter((r) => !status || statusOf(r) === status).sort((a, b) => (b.touched?.at ?? "").localeCompare(a.touched?.at ?? "") || a.name.localeCompare(b.name));
+  const its = shownOf(kind).filter((r) => !status || statusOf(r) === status).filter((r) => !left || LEFT[kind].is(r)).sort((a, b) => (b.touched?.at ?? "").localeCompare(a.touched?.at ?? "") || a.name.localeCompare(b.name));
   box.rows.replaceChildren(...(whole ? its : its.slice(0, MOST_ROWS)).map((r) => {
     const fresh = r.touched && Date.now() - Date.parse(r.touched.at) < FRESH;
     return el("li", { className: opened === r.id ? "here" : "" },
@@ -76,7 +83,7 @@ function tickedNow() {
   box.picked.replaceChildren(...(ticked.size ? [el("span", { textContent: `${ticked.size} ticked` }), copier("Copy a reference", () => referenceTo(all.design, [...ticked])), button("Untick", () => { ticked.clear(); tickedNow(); rows(); })] : []));
 }
 async function show(k) {
-  kind = k; status = ""; whole = false;
+  kind = k; status = ""; left = whole = false;
   history.replaceState(history.state, "", at({ record: opened ?? undefined }));
   added();
   if (!LISTED.includes(k) && !others.has(k)) {
@@ -148,10 +155,11 @@ function recordPanel(r) {
     el("p", { className: "quiet" }, [oneOf(r.kind), r.withdrawn ? "withdrawn" : "", statusOf({ ...r, idea: r.kind === "Decision" && r.status === "proposed" && r.props.kind === "exploratory" })].filter(Boolean).join(" · "), failed ? el("b", { className: "bad", textContent: " · a test of it failed" }) : null),
     says ? text(says) : null,
     all.may_change && !(r.proof && r.withdrawn) ? enters.part(r) : null,
+    carriedPart(r, open),
     !all.may_change && r.answered ? [el("h3", { textContent: "The answer to it" }), text(r.answered.words)] : null,
     texts.map(([heading, t]) => [el("h3", { textContent: heading }), text(t)]),
     people.length ? [el("h3", { textContent: "People" }), el("ul", { className: "said-so" }, people.map((p) => el("li", { textContent: `${personOf(p)} ${p.name || "someone"}${p.on ? `, ${/^\d{4}-\d\d-\d\d$/.test(p.on) ? day(`${p.on}T12:00`) : day(p.on)}` : ""}` })))] : null,
-    linksInWords(r.links).map(({ says, links }) => [el("h3", { textContent: says }), linkList(r, links)]),
+    linksInWords(r.links.filter((l) => !shownAbove(r)(l))).map(({ says, links }) => [el("h3", { textContent: says }), linkList(r, links)]),
     r.links_in_all > r.links.length ? el("p", { className: "quiet", textContent: `It has ${r.links_in_all} links in all. The first ${r.links.length} are shown.` }) : null,
     others.length ? el("details", {}, el("summary", { textContent: "More recorded about it" }), others.map(([heading, t]) => [el("h3", { textContent: heading }), text(t)]).flat(3)) : null,
     historyOf(r),
