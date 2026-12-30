@@ -1,0 +1,566 @@
+{
+  "format": "solidcraft/107",
+  "name": "Untitled",
+  "units": "mm",
+  "params": [
+    {
+      "name": "span",
+      "expr": "1200 mm",
+      "unit": "mm",
+      "model": false
+    },
+    {
+      "name": "root_width",
+      "expr": "180 mm",
+      "unit": "mm",
+      "model": false
+    },
+    {
+      "name": "tip_width",
+      "expr": "110 mm",
+      "unit": "mm",
+      "model": false
+    },
+    {
+      "name": "sweep",
+      "expr": "60 mm",
+      "unit": "mm",
+      "model": false
+    }
+  ],
+  "features": [
+    {
+      "id": 1,
+      "name": "Root",
+      "suppressed": false,
+      "type": "sketch",
+      "plane": {
+        "type": "custom",
+        "plane": {
+          "origin": [0.0, 0.0, 0.0],
+          "x_dir": [1.0, 0.0, 0.0],
+          "y_dir": [-0.0, 0.0, 1.0]
+        }
+      },
+      "sketch": {
+        "points": [
+          {
+            "id": "origin",
+            "pos": [0.0, 0.0],
+            "fixed": true
+          },
+          {
+            "id": "p1",
+            "pos": [0.0, 0.0],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.000000",
+              "y": "root_width * 0.000000"
+            }
+          },
+          {
+            "id": "p2",
+            "pos": [4.4958599999999995, 6.08328],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.024977",
+              "y": "root_width * 0.033796"
+            }
+          },
+          {
+            "id": "p3",
+            "pos": [19.80864, 12.410279999999998],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.110048",
+              "y": "root_width * 0.068946"
+            }
+          },
+          {
+            "id": "p4",
+            "pos": [44.20026, 16.851779999999998],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.245557",
+              "y": "root_width * 0.093621"
+            }
+          },
+          {
+            "id": "p5",
+            "pos": [74.40192, 17.54892],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.413344",
+              "y": "root_width * 0.097494"
+            }
+          },
+          {
+            "id": "p6",
+            "pos": [105.97698, 14.900939999999999],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.588761",
+              "y": "root_width * 0.082783"
+            }
+          },
+          {
+            "id": "p7",
+            "pos": [135.44118, 10.42146],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.752451",
+              "y": "root_width * 0.057897"
+            }
+          },
+          {
+            "id": "p8",
+            "pos": [159.26238, 5.49936],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.884791",
+              "y": "root_width * 0.030552"
+            }
+          },
+          {
+            "id": "p9",
+            "pos": [174.69468, 1.6722],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.970526",
+              "y": "root_width * 0.009290"
+            }
+          },
+          {
+            "id": "p10",
+            "pos": [180.03006, 0.22482],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 1.000167",
+              "y": "root_width * 0.001249"
+            }
+          },
+          {
+            "id": "p11",
+            "pos": [0.0, 0.0],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.000000",
+              "y": "root_width * 0.000000"
+            }
+          },
+          {
+            "id": "p12",
+            "pos": [6.3594, -3.99402],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.035330",
+              "y": "root_width * -0.022189"
+            }
+          },
+          {
+            "id": "p13",
+            "pos": [22.303440000000002, -5.21928],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.123908",
+              "y": "root_width * -0.028996"
+            }
+          },
+          {
+            "id": "p14",
+            "pos": [45.79973999999999, -4.47678],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.254443",
+              "y": "root_width * -0.024871"
+            }
+          },
+          {
+            "id": "p15",
+            "pos": [74.34143999999999, -3.15576],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.413008",
+              "y": "root_width * -0.017532"
+            }
+          },
+          {
+            "id": "p16",
+            "pos": [105.27966, -1.89702],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.584887",
+              "y": "root_width * -0.010539"
+            }
+          },
+          {
+            "id": "p17",
+            "pos": [134.55882, -0.92142],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.747549",
+              "y": "root_width * -0.005119"
+            }
+          },
+          {
+            "id": "p18",
+            "pos": [158.62572, -0.43182000000000004],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.881254",
+              "y": "root_width * -0.002399"
+            }
+          },
+          {
+            "id": "p19",
+            "pos": [174.44988, -0.26118],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.969166",
+              "y": "root_width * -0.001451"
+            }
+          },
+          {
+            "id": "p20",
+            "pos": [179.96994, -0.22482],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.999833",
+              "y": "root_width * -0.001249"
+            }
+          },
+          {
+            "id": "p21",
+            "pos": [180.03006, 0.22482],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 1.000167",
+              "y": "root_width * 0.001249"
+            }
+          },
+          {
+            "id": "p22",
+            "pos": [179.96994, -0.22482],
+            "fixed": true,
+            "exprs": {
+              "x": "root_width * 0.999833",
+              "y": "root_width * -0.001249"
+            }
+          }
+        ],
+        "curves": [
+          {
+            "id": "s1",
+            "type": "spline",
+            "pts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+            "degree": 3,
+            "construction": false
+          },
+          {
+            "id": "s2",
+            "type": "spline",
+            "pts": [11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+            "degree": 3,
+            "construction": false
+          },
+          {
+            "id": "l1",
+            "type": "line",
+            "a": 21,
+            "b": 22,
+            "construction": false
+          }
+        ],
+        "constraints": [],
+        "counters": {
+          "l": 1,
+          "p": 22,
+          "s": 2
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "Tip",
+      "suppressed": false,
+      "type": "sketch",
+      "plane": {
+        "type": "placed",
+        "origin": [
+          0.0,
+          "span / 2",
+          0.0
+        ],
+        "x_dir": [1.0, 0.0, 0.0],
+        "y_dir": [-0.0, 0.0, 1.0]
+      },
+      "sketch": {
+        "points": [
+          {
+            "id": "origin",
+            "pos": [0.0, 0.0],
+            "fixed": true
+          },
+          {
+            "id": "p1",
+            "pos": [60.0, 0.0],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.000000",
+              "y": "tip_width * 0.000000"
+            }
+          },
+          {
+            "id": "p2",
+            "pos": [62.74747, 3.7175599999999998],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.024977",
+              "y": "tip_width * 0.033796"
+            }
+          },
+          {
+            "id": "p3",
+            "pos": [72.10528, 7.584059999999999],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.110048",
+              "y": "tip_width * 0.068946"
+            }
+          },
+          {
+            "id": "p4",
+            "pos": [87.01127, 10.298309999999999],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.245557",
+              "y": "tip_width * 0.093621"
+            }
+          },
+          {
+            "id": "p5",
+            "pos": [105.46784, 10.72434],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.413344",
+              "y": "tip_width * 0.097494"
+            }
+          },
+          {
+            "id": "p6",
+            "pos": [124.76371, 9.10613],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.588761",
+              "y": "tip_width * 0.082783"
+            }
+          },
+          {
+            "id": "p7",
+            "pos": [142.76961, 6.36867],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.752451",
+              "y": "tip_width * 0.057897"
+            }
+          },
+          {
+            "id": "p8",
+            "pos": [157.32701, 3.3607199999999997],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.884791",
+              "y": "tip_width * 0.030552"
+            }
+          },
+          {
+            "id": "p9",
+            "pos": [166.75786, 1.0219],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.970526",
+              "y": "tip_width * 0.009290"
+            }
+          },
+          {
+            "id": "p10",
+            "pos": [170.01837, 0.13738999999999998],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 1.000167",
+              "y": "tip_width * 0.001249"
+            }
+          },
+          {
+            "id": "p11",
+            "pos": [60.0, 0.0],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.000000",
+              "y": "tip_width * 0.000000"
+            }
+          },
+          {
+            "id": "p12",
+            "pos": [63.8863, -2.4407900000000002],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.035330",
+              "y": "tip_width * -0.022189"
+            }
+          },
+          {
+            "id": "p13",
+            "pos": [73.62988, -3.18956],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.123908",
+              "y": "tip_width * -0.028996"
+            }
+          },
+          {
+            "id": "p14",
+            "pos": [87.98873, -2.7358100000000003],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.254443",
+              "y": "tip_width * -0.024871"
+            }
+          },
+          {
+            "id": "p15",
+            "pos": [105.43088, -1.9285199999999998],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.413008",
+              "y": "tip_width * -0.017532"
+            }
+          },
+          {
+            "id": "p16",
+            "pos": [124.33757, -1.15929],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.584887",
+              "y": "tip_width * -0.010539"
+            }
+          },
+          {
+            "id": "p17",
+            "pos": [142.23039, -0.56309],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.747549",
+              "y": "tip_width * -0.005119"
+            }
+          },
+          {
+            "id": "p18",
+            "pos": [156.93794, -0.26389],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.881254",
+              "y": "tip_width * -0.002399"
+            }
+          },
+          {
+            "id": "p19",
+            "pos": [166.60826, -0.15961],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.969166",
+              "y": "tip_width * -0.001451"
+            }
+          },
+          {
+            "id": "p20",
+            "pos": [169.98163, -0.13738999999999998],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.999833",
+              "y": "tip_width * -0.001249"
+            }
+          },
+          {
+            "id": "p21",
+            "pos": [170.01837, 0.13738999999999998],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 1.000167",
+              "y": "tip_width * 0.001249"
+            }
+          },
+          {
+            "id": "p22",
+            "pos": [169.98163, -0.13738999999999998],
+            "fixed": true,
+            "exprs": {
+              "x": "sweep + tip_width * 0.999833",
+              "y": "tip_width * -0.001249"
+            }
+          }
+        ],
+        "curves": [
+          {
+            "id": "s1",
+            "type": "spline",
+            "pts": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+            "degree": 3,
+            "construction": false
+          },
+          {
+            "id": "s2",
+            "type": "spline",
+            "pts": [11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+            "degree": 3,
+            "construction": false
+          },
+          {
+            "id": "l1",
+            "type": "line",
+            "a": 21,
+            "b": 22,
+            "construction": false
+          }
+        ],
+        "constraints": [],
+        "counters": {
+          "l": 1,
+          "p": 22,
+          "s": 2
+        }
+      }
+    },
+    {
+      "id": 3,
+      "name": "Half wing",
+      "suppressed": false,
+      "body_names": [
+        "Body1"
+      ],
+      "type": "loft",
+      "sections": [
+        {
+          "sketch": 1,
+          "profiles": {
+            "type": "all"
+          }
+        },
+        {
+          "sketch": 2,
+          "profiles": {
+            "type": "all"
+          }
+        }
+      ],
+      "operation": "new_body",
+      "measured_spacing": true,
+      "measured_ends": true
+    }
+  ],
+  "next_id": 4,
+  "reserved_body_names": [
+    "Body1"
+  ],
+  "next_component_color_index": 0
+}
