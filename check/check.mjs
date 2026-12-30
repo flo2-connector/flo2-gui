@@ -1428,6 +1428,70 @@ const parts = {
     check("flo2 was asked for nothing", !b.requests.some((r) => /\/api\/|clerk/.test(r)), b.requests.join());
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
   },
+  /* A person's own story, as its site hands it over: what is only planned, what has no time, and more than fits one window. */
+  async theirs(b, check) {
+    const says = () => b.text("#panel"), lists = () => b.run("[...document.querySelectorAll('#panel .list')].map((l)=>[...l.querySelectorAll('button,a')].map((x)=>x.textContent))");
+    const shown = () => b.run("({ part: page.design.part, boxes: page.design.top.boxes.map((x)=>x.id), wires: page.design.top.wires.map((w)=>w.id) })");
+    const which = "document.querySelector('.tools select')", chosen = () => b.run(which + ".value");
+    const hand = async (story) => { await b.run(`page.show(${plain(story)})`); await sleep(200); };
+    const choose = async (part) => { await b.run(`(()=>{const s=${which};s.value=${plain(part)};s.dispatchEvent(new Event("change"));})()`); await sleep(200); };
+    const ferry = {
+      name: "The Ferry", said: "Kept in the store.",
+      events: [
+        { id: "a", name: "The ferry is built", when: "The first year", what: "By hand" }, { id: "b", name: "The ferry sinks", when: "The last year", what: "" },
+        { id: "c", name: "A bell is heard", loose: true }, { id: "d", name: "The bell was hers", loose: true, elsewhere: 1 }, { id: "e", name: "<img src=x onerror=page.broken=1>", loose: true },
+      ],
+      chapters: [
+        { id: "1", name: "Low water", arc: { id: "x", name: "The river" }, read: [{ name: "The sinking", href: "#/telling/1" }], tells: [{ event: "b" }, { event: "c" }, { event: "a", planned: true, mark: "the_first_hint_of_what_was_done", words: "Not by whom." }] },
+        { id: "2", name: "", arc: { id: "x", name: "The river" }, tells: [{ event: "a", mark: "Reveal" }] },
+        { id: "3", name: "High water", arc: { id: "y", name: "" }, tells: [] },
+      ],
+    };
+    const asks = ["story-view.js", "stories.js", "drawing.js", "elements.js"].map((f) => [f, readFileSync(new URL("../page/" + f, import.meta.url), "utf8")]);
+    check("what a story's own site copies needs nothing else of this page", asks.every(([, words]) => [...words.matchAll(/from "\.\/([^"]+)"/g)].every(([, of]) => asks.some(([f]) => f === of)) && !/\bfetch\(|localStorage|import\(/.test(words)));
+    await b.open({ story: true });
+    check("a short story of no arcs offers no parts to choose", await b.run(which + ".hidden"));
+    await hand(ferry);
+    check("another story takes its place, whole", (await b.text("#trail")) === "The Ferry" && /Kept in the store/.test(await says()) && (await shown()).boxes.length === 8 && (await b.run("document.querySelectorAll('#canvas').length")) === 1, await says());
+    check("what has no time is counted, and what is only planned is explained", /3 events have no place in time yet, and stand last/.test(await says()) && /A dashed wire is only planned/.test(await says()), await says());
+    const wires = await b.run("page.design.top.wires.map((w)=>[w.id,!!w.dashed,w.back,w.mark??''])");
+    check("a plan is dashed, and only what has a time can go back", plain(wires) === plain([["b>1#0", false, false, ""], ["c>1#1", false, false, ""], ["a>1#2", true, true, "the first hint of wha…"], ["a>2#0", false, true, "Reveal"]]), plain(wires));
+    await b.shot("11-theirs");
+    await b.click(await b.where("a"));
+    check("an event says apart where it is told and where it is planned", plain(await lists()) === plain([["2. A chapter with no name yet (goes back)"], ["1. Low water (goes back) (planned)"]]), plain(await lists()));
+    await b.button("1. Low water (goes back) (planned)");
+    check("a planned wire says so, with its words and its whole mark", /planned in 1\. Low water/.test(await says()) && /not told here yet/.test(await says()) && /Not by whom\./.test(await says()) && /The first hint of what was done/.test(await says()), await says());
+    await b.click(await b.where("d"));
+    check("one told in no chapter says that", /No place in time yet/.test(await says()) && /Told, but in no chapter/.test(await says()), await says());
+    await b.click(await b.where("1"));
+    check("a chapter says its arc and where it is read", /The river/.test(await says()) && (await b.run("document.querySelector('#panel a').getAttribute('href')")) === "#/telling/1", await says());
+    check("words are shown as words", !(await b.run("page.broken")) && (await b.run("document.querySelectorAll('#panel img').length")) === 0);
+    check("its parts can be chosen", plain(await b.run(`[...${which}.options].map((o)=>o.value)`)) === plain(["all", "arc:x", "chapter:1", "chapter:2", "arc:y", "chapter:3", "none"]), plain(await b.run(`[...${which}.options].map((o)=>o.value)`)));
+    await choose("chapter:2");
+    check("a chapter by itself, and how much is elsewhere", plain(await shown()) === plain({ part: "chapter:2", boxes: ["a", "2"], wires: ["a>2#0"] }) && /4 events and 2 chapters more are not shown here/.test(await says()), await says());
+    await b.click(await b.where("a")); await b.button("1. Low water (goes back) (planned)");
+    check("what stands elsewhere is gone to by its name", (await chosen()) === "chapter:1" && /planned in 1\. Low water/.test(await says()), await says());
+    await choose("none");
+    check("and what no chapter has, by itself", plain((await shown()).boxes) === plain(["d", "e"]), plain(await shown()));
+
+    /* As long as the longest there is: 720 events in 8 arcs of 5 chapters. */
+    const many = { name: "A long one", events: Array.from({ length: 720 }, (_, i) => ({ id: `e${i}`, name: `Event ${i}`, when: `Day ${i}`, what: "Something of some length happened to someone, somewhere. ".repeat(3) })),
+      chapters: Array.from({ length: 40 }, (_, c) => ({ id: `c${c}`, name: `Chapter ${c}`, arc: { id: `r${c / 5 | 0}`, name: `Arc ${c / 5 | 0}` }, tells: Array.from({ length: c % 5 ? 20 : 2 }, (_, i) => ({ event: `e${(c * 18 + i * 7) % 720}` })) })) };
+    await hand(many);
+    check("a long story begins with a part that can be read", /^(arc|chapter):/.test(await chosen()) && (await shown()).boxes.length < 60 && (await b.run("page.drawing.zoom")) >= 0.4, plain([await chosen(), (await shown()).boxes.length]));
+    await b.shot("11-theirs-long");
+    const from = Date.now(); await choose("all");
+    check("and all of it can be drawn", (await shown()).boxes.length === 760 && (await b.run("page.drawing.zoom")) >= 0.4, `${Date.now() - from} ms`);
+    console.log(`   all of 760 boxes and ${(await shown()).wires.length} wires: ${Date.now() - from} ms`);
+    check("from its beginning", (await b.where("e0"))[0] < 400, plain(await b.where("e0")));
+    await b.shot("11-theirs-all");
+    if (b.phones) {
+      await b.open({ story: true, width: 390, height: 780, scale: 3, phone: true }); await hand(ferry); await b.shot("11-theirs-phone");
+      await b.tap(await b.where("a"));
+      check("on a phone too", /Told in/.test(await says()), await says());
+    }
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
   /* A part that is told in a design of its own. */
   async own(b, check) {
     const trail = () => b.run("document.getElementById('trail').textContent");

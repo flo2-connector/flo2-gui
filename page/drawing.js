@@ -9,7 +9,7 @@
    show() when boxes or wires came or went, or redress() when only words did. viewOnly is for a phone: fingers, and no changing.
    A box may come without x and y, when nobody has placed it: place() gives it one.
 
-   A level is { boxes: [{ id, kind, name, text, x, y, inside? }], wires: [{ id, from, to, name, flow, color?, mark? }], lines?, down? },
+   A level is { boxes: [{ id, kind, name, text, x, y, inside? }], wires: [{ id, from, to, name, flow, color?, mark?, dashed? }], lines?, down? },
    `mark` being a word to draw on the wire itself. With `lines`, [{ label, ids }, { label, ids }], its boxes stand in two lines in that
    order, joined by the wires from the first to the second: two rows when it is `down`, or else two columns. lineUp() places them.
    What is picked is { boxes: [id, ...] }, { wire: id } or null. */
@@ -17,6 +17,10 @@
 const { LiteGraph, LGraph, LGraphCanvas } = window;
 const TITLE = 30, SLOT = 20, WIDTH = 230, LINE = 17, FONT = "13px system-ui, sans-serif", TITLE_FONT = "600 14px system-ui, sans-serif", FAR_FONT = "600 23px system-ui, sans-serif";
 const SHAPES = { square: LiteGraph.BOX_SHAPE, round: LiteGraph.ROUND_SHAPE, cut: LiteGraph.CARD_SHAPE };
+
+/* The colours of the drawing itself, for a page that hands in none. `title` stands on a kind's own colour, `far` and `words` on `box`;
+   `edged` is whether a wire has a dark edge, which a dark ground needs. */
+const LOOK = { ground: "#1a1c1b", dots: "#383d3a", label: "#a9aca6", box: "#2e3331", title: "#ecebe6", far: "#ecebe6", words: "#c9cbc5", wire: "#7fa89c", off: "#6d736f", bright: "#ffffff", edged: true };
 
 function fitted(ctx, text, width) {
   if (ctx.measureText(text).width <= width) return text;
@@ -47,23 +51,23 @@ Box.prototype.onDrawForeground = function (ctx, view) {
   if (!this.lines) return;
   ctx.textAlign = "left";
   if (fromAfar(this)) {
-    ctx.font = FAR_FONT; ctx.fillStyle = "#ecebe6";
+    ctx.font = FAR_FONT; ctx.fillStyle = this.look.far;
     this.farName.forEach((t, i) => ctx.fillText(t, this.horizontal ? 12 : 24, this.size[1] / 2 + 27 * (i - (this.farName.length - 1) / 2) + 6));
     this.namesDrawn = true;
     return;
   }
   if (view.ds.scale < 0.5) { // zoomed out, the library leaves the names off
-    ctx.font = "600 17px system-ui, sans-serif"; ctx.fillStyle = "#ecebe6";
+    ctx.font = "600 17px system-ui, sans-serif"; ctx.fillStyle = this.look.title;
     ctx.fillText(this.title, TITLE, -9, WIDTH - TITLE - 8);
     this.namesDrawn = true;
   }
-  ctx.font = FONT; ctx.fillStyle = "#c9cbc5";
+  ctx.font = FONT; ctx.fillStyle = this.look.words;
   this.lines.forEach((t, i) => ctx.fillText(t, 12, this.textTop + LINE * (i + 1)));
 };
 /* The mark in a box's corner says what kind it is without its colour, and is filled when there is something inside. */
 Box.prototype.onDrawTitleBox = function (ctx, height) {
   const x = height / 2, y = -height / 2;
-  ctx.strokeStyle = ctx.fillStyle = "#ecebe6"; ctx.lineWidth = 1.6;
+  ctx.strokeStyle = ctx.fillStyle = this.look.title; ctx.lineWidth = 1.6;
   ctx.beginPath();
   if (this.kindShape === "round") { ctx.arc(x, y - 4, 3.4, 0, 7); ctx.moveTo(x + 6, y + 7); ctx.arc(x, y + 7, 6, 0, Math.PI, true); }
   else if (this.kindShape === "cut") { ctx.arc(x, y, 6, 0, 7); ctx.moveTo(x - 6, y); ctx.lineTo(x + 6, y); ctx.moveTo(x + 3, y); ctx.ellipse(x, y, 3, 6, 0, 0, 7); }
@@ -73,12 +77,13 @@ Box.prototype.onDrawTitleBox = function (ctx, height) {
 LiteGraph.registerNodeType("flo2/box", Box);
 
 /* kinds: { id: { shape: "square" | "round" | "cut", color } }; nameOf(box) and wireName(wire, into) give the words to draw, `into` at the
-   end the wire goes to; leadsOn(box) whether there is more behind a box than what is drawn inside it.
+   end the wire goes to; leadsOn(box) whether there is more behind a box than what is drawn inside it; look: colours in place of LOOK's.
    onJoin(fromId, toId), onMoved(), onPick(picked), onOpen(id), onBlank(x, y) and onDelete() each say what a person did. */
-export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () => false, viewOnly: byFinger, onJoin, onMoved, onPick, onOpen, onBlank, onDelete }) {
+export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () => false, viewOnly: byFinger, look: own, onJoin, onMoved, onPick, onOpen, onBlank, onDelete }) {
+  const look = { ...LOOK, ...own };
   LiteGraph.pointerevents_method = "mouse"; // the library's pointer mode never reports a double-click
   LiteGraph.release_link_on_empty_shows_menu = false;
-  Object.assign(LiteGraph, { NODE_TITLE_COLOR: "#ecebe6", NODE_DEFAULT_BGCOLOR: "#2e3331", NODE_TEXT_COLOR: "#c9cbc5", NODE_TITLE_HEIGHT: TITLE, NODE_SLOT_HEIGHT: SLOT });
+  Object.assign(LiteGraph, { NODE_TITLE_COLOR: look.title, NODE_SELECTED_TITLE_COLOR: look.title, NODE_BOX_OUTLINE_COLOR: look.bright, NODE_DEFAULT_BGCOLOR: look.box, NODE_TEXT_COLOR: look.words, NODE_TITLE_HEIGHT: TITLE, NODE_SLOT_HEIGHT: SLOT });
   const graph = new LGraph();
   const view = new LGraphCanvas(canvas, graph, { skip_events: true, skip_render: true });
   let level = { boxes: [], wires: [] }, picked = null, busy = 0, mayChange = !byFinger;
@@ -87,8 +92,8 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
   function ours(work) { busy++; try { return work(); } finally { busy--; } }
 
   Object.assign(view, {
-    background_image: null, clear_background_color: "#1a1c1b", show_info: false, render_canvas_border: false,
-    allow_searchbox: false, allow_reconnect_links: false, render_link_tooltip: false, default_link_color: "#7fa89c", round_radius: 12,
+    background_image: null, clear_background_color: look.ground, show_info: false, render_canvas_border: false, render_connections_border: look.edged,
+    allow_searchbox: false, allow_reconnect_links: false, render_link_tooltip: false, default_link_color: look.wire, round_radius: 12,
     title_text_font: TITLE_FONT, inner_text_font: FONT,
     processContextMenu() {}, copyToClipboard() {}, pasteFromClipboard() {}, processDrop() {}, showLinkMenu() {},
     deleteSelectedNodes: () => onDelete(),
@@ -110,7 +115,8 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
     view.resize(Math.round(canvas.clientWidth * density), Math.round(canvas.clientHeight * density));
     view.draw(true, true);
   }
-  new ResizeObserver(resize).observe(canvas);
+  const sized = new ResizeObserver(resize);
+  sized.observe(canvas);
 
   /* Which side of a box wires leave from, and which they come in at. */
   const ways = () => (level.down ? [LiteGraph.DOWN, LiteGraph.UP] : [LiteGraph.RIGHT, LiteGraph.LEFT]);
@@ -118,12 +124,12 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
   function dots(ctx, area) {
     for (const { label, at } of level.lines || []) {
       if (!at) continue;
-      ctx.font = `600 ${Math.max(15, 13 / view.ds.scale)}px system-ui, sans-serif`; ctx.fillStyle = "#a9aca6"; ctx.textAlign = "left"; ctx.textBaseline = at.below ? "top" : "alphabetic";
+      ctx.font = `600 ${Math.max(15, 13 / view.ds.scale)}px system-ui, sans-serif`; ctx.fillStyle = look.label; ctx.textAlign = "left"; ctx.textBaseline = at.below ? "top" : "alphabetic";
       ctx.fillText(label, at.x, at.y);
       ctx.textBaseline = "alphabetic";
     }
     if (view.ds.scale < 0.5) return;
-    ctx.fillStyle = "#383d3a";
+    ctx.fillStyle = look.dots;
     for (let x = Math.floor(area[0] / 40) * 40; x < area[0] + area[2]; x += 40)
       for (let y = Math.floor(area[1] / 40) * 40; y < area[1] + area[3]; y += 40) ctx.fillRect(x, y, 1.5, 1.5);
   }
@@ -141,9 +147,9 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
     ctx.font = `600 ${size}px system-ui, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineWidth = 1.5;
     for (const { mark, at: [x, y], bright, color } of marks.sort((a, b) => !!a.bright - !!b.bright)) {
       const w = ctx.measureText(mark).width + size;
-      ctx.fillStyle = "#1a1c1b"; ctx.strokeStyle = bright ? "#ffffff" : color;
+      ctx.fillStyle = look.ground; ctx.strokeStyle = bright ? look.bright : color;
       ctx.beginPath(); ctx.rect(x - w / 2, y - size * 0.8, w, size * 1.6); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = some && !bright ? "#a9aca6" : "#ecebe6"; ctx.fillText(mark, x, y);
+      ctx.fillStyle = some && !bright ? look.label : look.far; ctx.fillText(mark, x, y);
     }
     ctx.restore();
   };
@@ -151,7 +157,12 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
     const bright = link && view.highlighted_links[link.id];
     ctx.save();
     if (level.lines && !bright && Object.keys(view.highlighted_links).length) ctx.globalAlpha = 0.25; // among many, those of what is picked stand out
-    drawWire.call(this, ctx, a, b, link, skipBorder, flow, color, startDir, endDir, lines);
+    if (link?.wire?.dashed) ctx.setLineDash([9, 7]);
+    /* The library draws what is picked in white, whatever the ground: so it is told of nothing picked, and given the colour. */
+    const lit = view.highlighted_links;
+    view.highlighted_links = {};
+    drawWire.call(this, ctx, a, b, link, skipBorder, flow, bright ? look.bright : color, startDir, endDir, lines);
+    view.highlighted_links = lit;
     ctx.restore();
     /* Between two rows, near the end it goes to, where the wires are apart. */
     if (link && link.wire && link.wire.mark) marks.push({ mark: link.wire.mark, at: this.computeConnectionPoint(a, b, level.down ? 0.8 : 0.5, startDir, endDir), bright, color: link.color || view.default_link_color });
@@ -163,8 +174,8 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
       ctx.translate((p[0] + q[0]) / 2, (p[1] + q[1]) / 2);
       ctx.rotate(Math.atan2(q[1] - p[1], q[0] - p[0]) + (back ? Math.PI : 0));
       ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -8); ctx.lineTo(-7, 8); ctx.closePath();
-      ctx.fillStyle = bright ? "#ffffff" : view.default_link_color; ctx.fill();
-      ctx.lineWidth = 1.5; ctx.strokeStyle = "#1a1c1b"; ctx.stroke();
+      ctx.fillStyle = bright ? look.bright : view.default_link_color; ctx.fill();
+      ctx.lineWidth = 1.5; ctx.strokeStyle = look.ground; ctx.stroke();
       ctx.restore();
     };
     if (link.wire.flow === "both") { arrow(0.2, true); arrow(0.8, false); }
@@ -199,8 +210,8 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
       nodes.clear();
       for (const box of level.boxes) {
         const node = LiteGraph.createNode("flo2/box"), kind = kinds[box.kind];
-        Object.assign(node, { box, view, horizontal: !!level.down, color: kind.color, shape: SHAPES[kind.shape], kindShape: kind.shape, pos: [box.x, box.y] });
-        const point = (add, wire) => node[add]("", "wire", { wire, color_on: view.default_link_color, color_off: "#6d736f" });
+        Object.assign(node, { box, view, look, horizontal: !!level.down, color: kind.color, shape: SHAPES[kind.shape], kindShape: kind.shape, pos: [box.x, box.y] });
+        const point = (add, wire) => node[add]("", "wire", { wire, color_on: view.default_link_color, color_off: look.off });
         for (const w of wiresInto(box)) point("addInput", w);
         for (const w of wiresOutOf(box)) point("addOutput", w);
         if (mayChange) { point("addInput", null); point("addOutput", null); } // the empty point a new wire is drawn from
@@ -431,10 +442,11 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
     const all = [...nodes.values()], pad = level.lines ? 74 : 40, columns = level.lines && !level.down;
     const x0 = Math.min(...all.map((n) => n.pos[0])) - pad, y0 = Math.min(...all.map((n) => n.pos[1])) - TITLE - pad;
     const x1 = Math.max(...all.map((n) => n.pos[0] + n.size[0])) + pad, y1 = Math.max(...all.map((n) => n.pos[1] + n.size[1])) + pad;
-    /* Two columns are read from the top down, so only their width has to fit. */
-    const s = Math.max(Math.min(canvas.clientWidth / (x1 - x0), columns ? 1.2 : canvas.clientHeight / (y1 - y0), 1.2), view.ds.min_scale);
+    /* Two columns are read from the top down, so only their width has to fit; two rows are read from the left, and never so small that
+       nothing on them can be read: what has no room is further right. */
+    const s = Math.max(Math.min(canvas.clientWidth / (x1 - x0), columns ? 1.2 : canvas.clientHeight / (y1 - y0), 1.2), level.lines ? 0.4 : view.ds.min_scale);
     view.ds.scale = s;
-    view.ds.offset[0] = canvas.clientWidth / s / 2 - (x0 + x1) / 2;
+    view.ds.offset[0] = level.lines && (x1 - x0) * s > canvas.clientWidth ? -x0 : canvas.clientWidth / s / 2 - (x0 + x1) / 2;
     view.ds.offset[1] = columns && (y1 - y0) * s > canvas.clientHeight ? -y0 : canvas.clientHeight / s / 2 - (y0 + y1) / 2;
     view.setDirty(true, true);
   }
@@ -474,6 +486,8 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
     redress(ids) { for (const id of ids) dress(nodes.get(id)); view.setDirty(true, true); },
     pick(next) { picked = next; mark(); },
     focus() { canvas.focus(); },
+    /* The page has no more use for it. */
+    close() { sized.disconnect(); view.stopRendering(); if (!byFinger) view.unbindEvents(); },
     get picked() { return picked; },
     get zoom() { return view.ds.scale; },
     get offset() { return [...view.ds.offset]; },
