@@ -1,5 +1,5 @@
-/* A shape in three dimensions, to look at and turn. The only file that touches the library that shows it, and it knows nothing of
-   designs. The page fetches it, and the library with it, when a person opens the first shape and not before. */
+/* A shape in three dimensions, to look at and turn. It and page/hands.js, where a person takes hold of one, are the only
+   files that touch the library that shows it, and know nothing of designs. The page fetches it, and the library with it, when a person opens the first shape and not before. */
 import { AmbientLight, Box3, BufferAttribute, BufferGeometry, DirectionalLight, DoubleSide, EdgesGeometry, GLTFLoader, Group, LineBasicMaterial, LineSegments, Mesh, MeshLambertMaterial, OrbitControls, PerspectiveCamera, Scene, STLLoader, ThreeMFLoader, unzipSync, Vector3, WebGLRenderer } from "./vendor/three-0.188.0.js";
 
 /* Edges are drawn on shapes up to this many triangles: finding them in a larger one keeps the person waiting. */
@@ -55,7 +55,7 @@ const FROM = { z: { front: [0, -1, 0], side: [1, 0, 0], top: [0, 0, 1], corner: 
 /* Show the file's bytes in `box`. Gives back what the page can do with it:
      pieces: [{ name, show(yes) }]   the things it is made of, each by the name the file gives it, or ""
      size: [across, deep, high], unit: how many millimetres one of its units is, or null when the file does not say
-     look("front" | "side" | "top" | "corner"), facing() -> [round, up] in degrees, close()
+     look("front" | "side" | "top" | "corner" | "here"), all of it, "here" being from where one stands, facing() -> [round, up] in degrees, close()
    Throws with `forThePerson` on the error when its message can be read out to them. */
 export async function showShape(box, buffer, name, label) {
   let read;
@@ -105,11 +105,11 @@ function show(box, first, label) {
   const reach = () => { by.minDistance = round / 50; by.maxDistance = round * 12; }; reach();
 
   /* Drawn when something has changed, and otherwise not at all, so an open shape costs a laptop nothing. */
-  let waits = 0;
-  const draw = () => { waits ||= requestAnimationFrame(() => { waits = 0; const d = camera.position.distanceTo(by.target); camera.near = Math.max(d - round * 3, d / 200); camera.far = d + round * 3; camera.updateProjectionMatrix(); screen.render(scene, camera); }); };
+  let waits = 0; const ahead = []; // what is done ahead of each picture
+  const draw = () => { waits ||= requestAnimationFrame(() => { waits = 0; const d = camera.position.distanceTo(by.target); camera.near = Math.max(d - round * 3, d / 200); camera.far = d + round * 3; camera.updateProjectionMatrix(); for (const does of ahead) does(); screen.render(scene, camera); }); };
   function look(from) {
     const middle = whole.getCenter(new Vector3()), half = Math.min(1, camera.aspect) * Math.tan((camera.fov / 2) * Math.PI / 180);
-    by.target.copy(middle); camera.position.set(...FROM[up][from]).normalize().multiplyScalar((round * 1.08) / Math.sin(Math.atan(half))).add(middle);
+    const was = by.target.clone(); by.target.copy(middle); camera.position.copy(from === "here" ? camera.position.clone().sub(was) : new Vector3(...FROM[up][from])).normalize().multiplyScalar((round * 1.08) / Math.sin(Math.atan(half))).add(middle);
     by.update(); draw();
   }
   const fit = () => { const { clientWidth: w, clientHeight: h } = box; if (!w || !h) return; screen.setPixelRatio(Math.min(devicePixelRatio, 2)); screen.setSize(w, h, false); camera.aspect = w / h; draw(); };
@@ -128,6 +128,7 @@ function show(box, first, label) {
     get pieces() { return asPieces(); }, get size() { return z ? [size.x, size.y, size.z] : [size.x, size.z, size.y]; }, get triangles() { return triangles; }, unit, look,
     change(bodies) { put(made(bodies)); reach(); draw(); },
     facing: () => [by.getAzimuthalAngle(), Math.PI / 2 - by.getPolarAngle()].map((a) => Math.round((a * 180) / Math.PI)), away: () => by.getDistance(),
+    inside: { scene, camera, canvas, by, draw, ahead, bodies: () => object.children, get round() { return round; } }, // for page/hands.js
     close() { cancelAnimationFrame(waits); room.disconnect(); by.dispose(); clear(object); edges.dispose(); screen.dispose(); canvas.remove(); },
   };
 }

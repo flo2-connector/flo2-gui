@@ -469,7 +469,7 @@ const parts = {
     const flo2 = (how = "") => b.run(`(()=>{window.sent=[];window.Clerk={load:async()=>{},session:{getToken:async()=>'tok'}};window.fetch=async(url,o)=>{sent.push(JSON.parse(o.body));${how};return{status:201,ok:true,json:async()=>({design:{name:"Watering",id:"abc"}})}}})()`);
     const areas = () => b.run("[...document.querySelectorAll('#needs textarea')].map((a)=>a.value)"), view = async (words) => b.run(`[...document.querySelectorAll('#views button')].find((x)=>x.textContent===${JSON.stringify(words)}).click()`), seen = () => b.run("document.getElementById('records').hidden+' '+document.getElementById('stage').hidden");
     const page = await b.open({ drawing: pumps() }), write = (i, text) => page.locator("#needs textarea").nth(i).fill(text);
-    check("a drawing has two views, and starts in the drawing", (await b.text("#views")).replace(/\s+/g, " ") === "DrawingRequirements" && (await seen()) === "true false", await b.text("#views"));
+    check("a drawing has three views, and starts in the drawing", (await b.text("#views")).replace(/\s+/g, " ") === "DrawingRequirementsShapes" && (await seen()) === "true false", await b.text("#views"));
     await view("Requirements"); check("the other has a box for the first one, and the design's name", plain(await areas()) === plain([""]) && (await b.run("document.querySelector('#needs input').value")) === "Watering" && (await seen()) === "false true");
     await write(0, "It lasts a week.\nWithout anybody."); await b.button("Add another"); check("the next box is ready to type in", await b.run("document.activeElement===[...document.querySelectorAll('#needs textarea')].at(-1)"));
     await write(1, "It is quiet."); await b.button("Add another"); await b.shot("14-needs");
@@ -1783,7 +1783,7 @@ const parts = {
   /* The named numbers of a shape: told, typed over, followed by the shape, and saved with a reason. */
   async numbers(b, check) {
     const { first } = editing(b), here = (name) => readFileSync(new URL(`files/steps/${name}.steps.json`, import.meta.url), "utf8"), wrong = [];
-    const files = { "bracket.steps.json": here("bracket"), "wing.steps.json": here("wing"), "round.steps.json": here("bracket").replace('"type": "cylinder"', '"type": "fillet"'), "half.steps.json": here("bracket").replace('"expr": "60 mm",\n      "unit": "mm"', '"expr": "12 cm / 2",\n      "unit": "cm"'), "nothing.steps.json": here("bracket").replace('"expr": "60 mm"', '"expr": "0 mm"'), "damaged.steps.json": "{" }, sha = (t) => createHash("sha256").update(t).digest("hex");
+    const files = { "bracket.steps.json": here("bracket"), "wing.steps.json": here("wing"), "round.steps.json": here("bracket").replace('"type": "cylinder"', '"type": "fillet"'), "half.steps.json": here("bracket").replace('"expr": "60 mm",\n      "unit": "mm"', '"expr": "12 cm / 2",\n      "unit": "cm"'), "follows.steps.json": here("bracket").replace('"expr": "5 mm"', '"expr": "width / 12"'), "nothing.steps.json": here("bracket").replace('"expr": "60 mm"', '"expr": "0 mm"'), "damaged.steps.json": "{" }, sha = (t) => createHash("sha256").update(t).digest("hex");
     const shapes = Object.entries(files).map(([file, text]) => ({ file, bytes: text.length, modified: "2026-12-30T00:00:00.000Z", boxes: file.startsWith("bracket") ? [{ id: "cmp:pump", name: "pump" }] : [] }));
     /* flo2's side: `window.kept` is what it keeps, `window.sent` each save, and `window.answers` what it says to the next ones in place of saving. */
     function holding(shapes, files) {
@@ -1872,6 +1872,9 @@ const parts = {
     await anew("round.steps.json");
     check("a file with a step this page has not learned says which, and tells its numbers", await told(/This page can't draw it yet: "Bolt hole" is a "fillet"/) && await told(/width: 60 mm/) && !(await b.run("document.querySelector('#panel label.sized')")), await says());
     check("and what stands in the shape's place says so", /can't draw this shape yet/.test(await b.text("#shape")), await b.text("#shape"));
+    await anew("follows.steps.json"); check("a number that follows another says what it comes to", await told(/hole: width \/ 12 = 5 mm, worked out from others/), await says());
+    await retype("width", "72"); check("and what it comes to with what was typed", await told(/hole: width \/ 12 = 6 mm, worked out from others/) && plain(await size()) === "[72,20,6]", await says() + plain(await size()));
+    await b.button("As it was"); check("and goes back with it", await told(/hole: width \/ 12 = 5 mm, worked out from others/), await says());
     await anew("half.steps.json"); check("a number worked out from others is told in its own unit, and can't be typed over", await told(/width: 12 cm \/ 2 = 6 cm, worked out from others/) && await told(/60 × 20 × 6 mm/), await says());
     await anew("nothing.steps.json");
     check("a file whose numbers leave no shape says why, with its numbers there to change", await told(/length of "Plate" would be 0 mm/) && /There is no shape to show/.test(await b.text("#shape")) && !(await b.run("!!page.shape")), (await says()) + (await b.text("#shape")));
@@ -1887,6 +1890,87 @@ const parts = {
     }
     const others = [...wrong, ...b.troubles].filter((t) => !(/WebAssembly/.test(t) && /debugger eval code/.test(t))); // Firefox writes the refusal asked for above a moment after it
     check("no errors in any of it", !others.length, others.join(" | "));
+  },
+
+  /* Parts built up from simple shapes with the mouse, in a drawing that is not in flo2 yet. */
+  async making(b, check) {
+    const flo2 = () => b.run(`(()=>{window.sent=[];window.Clerk={load:async()=>{},session:{getToken:async()=>'tok'}};window.fetch=async(url,o)=>{sent.push(JSON.parse(o.body));return{status:201,ok:true,json:async()=>({design:{name:"Bracket",id:"abc"}})}}})()`);
+    const view = (words) => b.run(`[...document.querySelectorAll('#views button')].find((x)=>x.textContent===${JSON.stringify(words)}).click()`), says = () => b.text("#panel"), told = (words, within = 15000) => b.until(`${words}.test(document.querySelector('#panel').textContent)`, within);
+    const inside = () => b.run("page.design.top.boxes[0].inside.boxes"), shape = async (i = 0) => (await inside())[i]?.shape?.pieces, last = async (i) => (await shape(i))?.at(-1), measures = (p) => plain([p.at, p.size]);
+    const grip = (what) => b.run(`page.making.hands.where(${JSON.stringify(what)})`), settled = async () => { await sleep(120); await b.run("new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(0))))"); };
+    const field = (label, nth = 0) => `[...document.querySelectorAll('#panel label.mm')].filter((l)=>l.firstChild.textContent===${JSON.stringify(label)})[${nth}].querySelector('input')`;
+    const retype = async (label, words, nth) => { await b.run(`(()=>{document.querySelectorAll('[data-n]').forEach((x)=>x.removeAttribute('data-n'));const i=${field(label, nth)};i.setAttribute('data-n','');i.scrollIntoView();})()`); await b.press("[data-n]"); await b.run(`${field(label, nth)}.select()`); await b.type(words); };
+    /* Dragged by the hand itself, from a handle or a place, by so many pixels. */
+    const tug = async (from, dx, dy) => { await b.run("document.querySelector('.bench canvas').scrollIntoView()"); await settled(); const at = await grip(from); if (!at) throw new Error("no handle " + from); await b.drag(at, [at[0] + dx, at[1] + dy]); await settled(); };
+
+    const first = { id: "d", top: { boxes: [box("sys", 0, 0, { name: "Bracket" })], wires: [] } };
+    await b.open({ drawing: first });
+    check("nobody fetches what makes shapes before it is asked for", !b.requests.some((r) => /making|hands|three|manifold/.test(r)), b.requests.join(" "));
+    await b.run("[...document.querySelectorAll('#views button')].find((x)=>x.textContent==='Shapes').setAttribute('data-shapes','')"); await b.press("[data-shapes]");
+    check("a new drawing has a view for shapes, empty at first", await told(/Build each part from boxes and cylinders/) && /Press Box or Cylinder/.test(await b.text(".bench")) && await b.run("document.querySelector('#stage').hidden"), await says());
+    await b.button("Box"); await b.type("Plate");
+    if (!(await b.until("!!page.making.view", 20000))) { check("a box is there", false, [await says(), ...b.troubles].join(" | ")); return; }
+    check("a box is a new part, named by typing at once", plain((await inside()).map((x) => [x.name, x.kind])) === plain([["Plate", "part"]]) && measures(await last()) === plain([[0, 0, 0], [60, 40, 20]]), plain(await inside()));
+    check("its size and volume are told", await told(/60 × 40 × 20 mm/) && await told(/48 cm³/), await says()); await b.shot("making-box");
+
+    await tug("x+", 60, 25); let p = await last();
+    check("a side is pulled, and the others stay", p.size[0] > 62 && p.at[0] === 0 && plain(p.size.slice(1)) === "[40,20]" && Number.isInteger(p.size[0]), measures(p));
+    check("the shape and what is told follow", await told(new RegExp(`${p.size[0]} × 40 × 20 mm`)) && (await b.run(`${field("Width")}.value`)) === String(p.size[0]), await says());
+    await b.press("#undo"); check("one pull is one step for undo", measures(await last()) === plain([[0, 0, 0], [60, 40, 20]]) && await told(/60 × 40 × 20 mm/), measures(await last()));
+    await tug("z+", 0, 30); p = await last(); check("its top is pulled down", p.size[2] < 20 && p.size[2] > 0 && p.at[2] === 0, measures(p));
+    await retype("Height", "0.6 cm"); check("a size can be typed, in another unit too", await told(/× 40 × 6 mm/) && (await last()).size[2] === 6, measures(await last()));
+    check("and is left as it was typed until the field is left", (await b.run(`${field("Height")}.value`)) === "0.6 cm");
+    await retype("Width", "0"); check("a size of nothing is refused where it is typed", await told(/More than nothing/) && (await last()).size[0] === 60, await says());
+    await retype("Width", "wide"); check("and so is what is no size", await told(/A size, such as 12/) && (await last()).size[0] === 60, await says());
+    await retype("Width", "60"); await b.run("document.activeElement.blur()");
+
+    // A hole, moved and widened.
+    await b.button("Round hole"); check("a hole goes through the middle of it", await told(/What is cut out/) && measures(await last()) === plain([[25, 15, 0], [10, 10, 6]]), measures(await last()));
+    check("and takes its room away", await b.until("Math.abs(page.making.told?.volumes[0] - (60*40*6 - Math.PI*25*6)) < 1", 15000), plain(await b.run("page.making.told")));
+    await tug([30, 20, 6], 70, 0); p = await last(); check("it is dragged over the floor by hand", p.at[0] !== 25 && p.at[2] === 0 && plain(p.size) === "[10,10,6]", measures(p));
+    await retype("Right", "15"); await retype("Back", "10"); await retype("Across", "5"); await b.run("document.activeElement.blur()");
+    check("where a hole is, is the middle of it", measures(await last()) === plain([[12.5, 7.5, 0], [5, 5, 6]]), measures(await last()));
+    await b.shot("making-hole");
+    const [cx, cy] = await grip([45, 30, 6]); await b.click([cx, cy]); await settled();
+    check("pressing the plate picks it", (await b.run("page.making.piece")) === (await shape())[0].id && /This piece/.test(await says()), await says());
+    const facing = await b.run("page.making.view.facing()"), r = await b.run("(()=>{const r=document.querySelector('.bench').getBoundingClientRect();return [r.x+30,r.y+30]})()");
+    await b.drag(r, [r[0] + 120, r[1] + 20]); check("dragging beside the shape turns the picture and changes nothing", plain(await b.run("page.making.view.facing()")) !== plain(facing) && measures((await shape())[0]) === plain([[0, 0, 0], [60, 40, 6]]), plain([facing, await b.run("page.making.view.facing()")]));
+    await b.button("From a corner"); await settled();
+    await b.click(await grip([13.8, 12.19, 5])); await settled(); // on the side of the hole that is seen from there
+    check("a hole is picked by its wall", (await b.run("page.making.piece")) === (await shape())[1].id, plain([await b.run("page.making.piece"), await shape()]));
+
+    // A post joined on top.
+    await b.button("Cylinder"); await told(/This piece/); p = await last(); check("a cylinder is joined on top of the part", p.does === "join" && p.at[2] === 6 && p.along === 2, measures(p));
+    await tug("lift", 0, -40); const up = await last(); check("its arrow lifts it", up.at[2] > 6 && plain(up.at.slice(0, 2)) === plain(p.at.slice(0, 2)), measures(up));
+    check("a part in pieces that do not touch is told", await told(/in 2 pieces that do not touch/), await says());
+    await b.press("#undo"); check("until it stands on the rest again", await b.until("!/do not touch/.test(document.querySelector('#panel').textContent)", 15000) && (await last()).at[2] === 6);
+    await retype("Up", "0"); check("a piece all inside the rest is told", (await last()).at[2] === 0, measures(await last())); await retype("Long", "3"); check("as adding nothing", await told(/adds nothing/), await says());
+    await b.run("document.activeElement.blur()"); await b.button("All parts"); await b.button("Plate");
+    check("each piece is in a list, to be picked there", plain(await b.run("[...document.querySelectorAll('#panel [data-piece]')].map((x)=>x.textContent)")) === plain(["Box", "Hole (cut out)", "Cylinder"]), await says());
+    await b.button("Hole (cut out)"); await b.button("Another like it"); check("a piece can be made again beside itself", plain((await shape()).map((x) => x.name)) === plain(["Box", "Hole", "Cylinder", "Hole 2"]) && (await last()).at[0] === 20 && (await b.run("page.making.piece")) === (await last()).id, plain(await shape()));
+    await b.button("Take it out"); check("and taken out", (await shape()).length === 3 && !(await b.run("page.making.piece")), plain((await shape()).map((x) => x.name)));
+
+    // A second part, and the drawing.
+    await b.button("New part"); await b.button("Cylinder"); await b.type("Pin"); await settled();
+    check("a second part stands beside the first, a box of its own", plain((await inside()).map((x) => x.name)) === plain(["Plate", "Pin"]) && (await shape(1))[0].at[0] > 60 && (await inside())[1].x !== (await inside())[0].x, plain(await shape(1)));
+    await b.run(`${"(()=>{const s=document.querySelector('#panel select');s.value='0';s.dispatchEvent(new Event('change'))})()"}`); p = (await shape(1))[0]; check("a cylinder is laid on its side", p.along === 0 && p.size[1] === p.size[2], plain(p));
+    await b.shot("making-two");
+    check("both are in the picture", await b.run(`page.making.hands.sees(page.design.top.boxes[0].inside.boxes[1].shape.pieces[0])`));
+    await b.button("Its box in the drawing"); check("a part leads to its box in the drawing", await b.run("!document.querySelector('#stage').hidden && document.querySelector('#making').hidden") && (await b.value("#panel input")) === "Pin" && (await b.run("page.path.length")) === 1, await says());
+    check("nothing of the picture is left running", !(await b.run("page.making.view")) && !(await b.run("document.querySelector('.bench canvas')")));
+    await b.button("See its shape"); check("and the box back to its shape", await b.until("page.making.view && page.making.part === page.design.top.boxes[0].inside.boxes[1].id", 15000));
+    await view("Drawing"); await b.press("#palette button"); await b.type("Label"); await b.button("Give it a shape"); check("a box drawn before can be given a shape", await told(/It has no shape yet/) && (await b.value("#panel input.part")) === "Label", await says());
+    await b.button("Box"); check("and has it", await b.until("page.design.top.boxes[0].inside.boxes[2].shape?.pieces.length === 1") && (await inside()).length === 3);
+
+    // Kept, and saved.
+    const before = plain(await inside()); await b.reload(); check("all of it is kept in this browser", plain(await inside()) === before);
+    await flo2(); await view("Shapes"); await b.until("!!page.making?.view", 15000); await b.button("Save to flo2"); await b.until("!!page.design.saved");
+    const sent = await b.run("sent[0]"); check("the shapes are saved with the drawing, as plain pieces", plain(sent.top.boxes[0].inside.boxes.map((x) => x.shape)) === plain((await inside()).map((x) => x.shape)) && sent.top.boxes[0].inside.boxes[0].shape.pieces[1].does === "cut", plain(sent));
+    check("and what comes next is said beside the drawing", /each shape as a file of its own/.test(await says()) && await b.run("!document.querySelector('#stage').hidden"), await says());
+    await view("Shapes"); await b.until("!!page.making?.view", 15000); await b.button("Plate"); check("saved, a shape can be looked at and not changed", await b.run("[...document.querySelectorAll('#panel input, #panel textarea')].every((x)=>x.readOnly) && [...document.querySelectorAll('#palette button')].every((x)=>x.disabled) && !page.making.hands.where('x+')"), await says());
+
+    if (b.phones) { await b.open({ width: 390, height: 780, scale: 3, phone: true, drawing: first }); check("a phone is not offered it", !/Shapes/.test(await b.text("#views")), await b.text("#views")); }
+    check("no errors in any of it", !b.troubles.length, b.troubles.join(" | "));
   },
 
   /* A person's word on what waits, and the list their agent writes it from. */

@@ -20,6 +20,8 @@ export const MOST = { name: 80, text: 10000, needs: 200 };
 /* At the top stands one part, the whole system, with the people and outside systems it deals with around it. Its parts go inside. Only a
    design that has no such part, or several, takes another part there. */
 export const kindsAt = (depth, manyAtTop) => (depth ? ["part"] : manyAtTop ? ["part", "person", "outside"] : ["person", "outside"]);
+/* Every part of a drawing, at any depth. */
+export const partsIn = (l) => l.boxes.flatMap((b) => (b.inside ? [b, ...partsIn(b.inside)] : []));
 export const oneWhole = (drawing) => { const parts = drawing.top.boxes.filter((b) => b.kind === "part"); return parts.length === 1 ? parts[0] : undefined; };
 export const systemOf = (drawing) => drawing.top.boxes.find((b) => b.kind === "part");
 

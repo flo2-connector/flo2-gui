@@ -2,11 +2,12 @@
    when a file of named steps is opened. flo2 changes the number in the file; the page sends what was there, what it is to be, and why. */
 import { readSteps, typedNumber } from "./steps.js";
 import { showMade } from "./shape.js";
+import { startEngine } from "./ask-engine.js";
 import { $, el, button, trouble, viewOnly } from "./common.js";
 import { newId } from "./designs.js";
 
 export const isSteps = (file) => /\.steps\.json$/i.test(file);
-const LONGEST = 30000, plainWords = (n) => String(Number(n.toPrecision(12)));
+const plainWords = (n) => String(Number(n.toPrecision(12)));
 /* A size in millimetres, in the unit a number is written in. */
 const inIts = (mm, unit) => mm / (typedNumber("1", unit) ?? 1);
 const sorry = (words) => Object.assign(new Error(words), { forThePerson: true });
@@ -14,28 +15,6 @@ const sorry = (words) => Object.assign(new Error(words), { forThePerson: true })
 const left = new Map();
 addEventListener("beforeunload", (e) => { if ([...left.values()].some((d) => Object.keys(d.typed).length)) e.preventDefault(); });
 
-/* One question at a time goes to the engine, and only the last one asked is answered: a person types faster than a large shape is made. */
-function startEngine() {
-  let worker, asked = 0, next = null, waiting = null, late;
-  const stop = () => { clearTimeout(late); worker?.terminate(); worker = undefined; };
-  const failed = (why) => { stop(); const w = waiting; waiting = null; w?.no(sorry(why)); if (next) go(); };
-  function go() {
-    if (waiting || !next) return;
-    [waiting, next] = [next, null];
-    if (!worker) {
-      worker = new Worker(new URL("./shape-engine.js", import.meta.url), { type: "module" });
-      worker.onmessage = ({ data }) => { if (data.ask !== waiting?.ask) return; clearTimeout(late); const w = waiting; waiting = null; if (data.sorry) w.no(sorry(data.sorry)); else w.yes(data); go(); };
-      worker.onerror = (e) => { e.preventDefault?.(); console.warn(e.message); failed("The part of this page that works out shapes did not start. Check your connection, then open the shape again."); };
-    }
-    late = setTimeout(() => failed("This shape takes too long to work out here."), LONGEST);
-    worker.postMessage({ ask: waiting.ask, text: waiting.text, values: waiting.values });
-  }
-  return {
-    /* The bodies, or null when something else was asked meanwhile. */
-    make: (text, values) => new Promise((yes, no) => { next?.yes(null); next = { ask: ++asked, text, values, yes, no }; go(); }),
-    stop() { stop(); next?.yes(null); waiting?.yes(null); next = waiting = null; },
-  };
-}
 const markOf = async (bytes) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (n) => n.toString(16).padStart(2, "0")).join("");
 
 /* Open one. `may`: this person may change the design; `enter(body)` saves (flo2.js); `again()` gives the file's bytes as they are now;
@@ -58,9 +37,9 @@ export async function openNumbers({ box, file, bytes, label, may, enter, again, 
     const now = values(), first = Object.keys(bad)[0];
     if (first) { wrong = `"${draft.typed[first]}" is not a size. Type a number, such as ${plainWords(inIts(number(first).value ?? 1, number(first).unit))} ${number(first).unit}.`; status(wrong, "bad"); press(); return; }
     try {
-      const made = await engine.make(text, now);
+      const made = await engine.make({ text, values: now });
       if (over || !made) return;
-      wrong = null; status(said);
+      wrong = null; status(said); drawnWith = now; for (const name of others.keys()) comesTo(number(name));
       if (view) { view.change(made); sizes(); }
       else { view = showMade(box, made, label); sizes(); const at = document.activeElement; changed(); if (at?.isConnected) at.focus({ preventScroll: true }); } // it may come only now, while they type
     } catch (e) { if (over) return; if (!e.forThePerson) throw e; wrong = view ? `${e.message} The shape shown is the one before.` : e.message; status(wrong, "bad"); if (!view) box.replaceChildren(el("p", { textContent: "There is no shape to show. Why is said beside it." })); }
@@ -74,9 +53,16 @@ export async function openNumbers({ box, file, bytes, label, may, enter, again, 
   function press() { rest.hidden = !waits(); save.disabled = sending || !!wrong || !draft.why.trim(); back.disabled = why.disabled = sending; }
   const measures = el("p"), sizes = () => { measures.replaceChildren("Width, depth and height: ", el("strong", { textContent: view.size.map((n) => plainWords(Number(n.toPrecision(4)))).join(" × ") + " mm" })); };
   /* Each place to type stays the same one while the panel is put together anew, with what is in it. */
-  const inputs = new Map(), fresh = () => inputs.clear();
+  const inputs = new Map(), others = new Map(), fresh = () => { inputs.clear(); others.clear(); };
+  /* What a number worked out from others comes to: with what was typed, as the shape beside it is. */
+  let drawnWith = {};
+  function comesTo(n) {
+    const v = read.worth(n.name, drawnWith), is = others.get(n.name) ?? el("span", { className: "quiet" }), words = v === null ? "" : ` = ${plainWords(Number(inIts(v, n.unit).toPrecision(6)))} ${n.unit}, worked out from others`;
+    others.set(n.name, is); if (is.textContent !== words) is.textContent = words;
+    return is;
+  }
   function field(n) {
-    if (!may || viewOnly || !known() || !n.typed) return el("p", { className: "sized" }, `${n.name}: `, el("strong", { textContent: n.words }), !n.typed && n.value !== null ? el("span", { className: "quiet", textContent: ` = ${plainWords(Number(inIts(n.value, n.unit).toPrecision(6)))} ${n.unit}, worked out from others` }) : null);
+    if (!may || viewOnly || !known() || !n.typed) return el("p", { className: "sized" }, `${n.name}: `, el("strong", { textContent: n.words }), !n.typed && n.value !== null ? comesTo(n) : null);
     const input = inputs.get(n.name) ?? el("input", { value: draft.typed[n.name] ?? n.words, inputMode: "decimal", autocomplete: "off", oninput() {
       const v = typedNumber(input.value, n.unit); said = ""; sent = undefined;
       if (v !== null && v === n.value) delete draft.typed[n.name]; else draft.typed[n.name] = input.value;

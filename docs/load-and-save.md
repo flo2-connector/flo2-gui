@@ -29,6 +29,7 @@ A drawing is plain data:
   in the same form the designs recorded as parts that no box holds. A part has `purpose` and `does: [{ id, name?, words }]`, a wire `about` and `details`; `text` is all of it in one.
 - `back` is what the person wants put back with the next save.
 
+- `shape`, on a part of a new drawing, is what a person built up for it in the Shapes view (below).
 - In a new drawing, the top holds one part, the whole system, with people and outside systems around it. The system's name is the
   design's. `saved` is the design in flo2 it became; from then on it is shown and not changed.
 
@@ -46,6 +47,21 @@ makes the design: what each box and wire becomes is in its `drawing-table.ts`, a
     400, 409, 413, 502 { error }             not made; `error` is a sentence for the person
 
 A drawing's `id` is what stops a second design: asking again with it is always safe.
+
+## Parts built up from simple shapes
+
+A new drawing has a third view, Shapes, where a person builds a part from boxes, cylinders and holes with the mouse (`page/making.js`, with the
+handles in `page/hands.js`). A part made there is a box of the drawing like any other, with its shape as plain pieces, in the order they were made:
+
+    shape = { pieces: [{ id, kind: "box" | "round", does: "join" | "cut", name, along?: 0 | 1 | 2, at: [x, y, z], size: [x, y, z] }] }
+
+- All in millimetres: x to the right, y to the back, z up. `at` is the lowest corner of the room a piece takes up, `size` how far it goes from there.
+  A round piece lies `along` x, y or z, and the two sizes across it are the same.
+- The first piece is always joined. At most 100 pieces. `page/solids.js` holds what can be done with them, and draws nothing.
+- **The page sends the pieces and never a file.** flo2 checks them (its `drawn-shapes.ts`) and writes one `<part>.steps.json` for each part, with a name for
+  every size, tied to the part. From then on it is a shape like any other: its numbers are changed as below, on the page or by a chat.
+- All or nothing: when a file can't be written, no design is made.
+- **The pieces of a shape that is saved are not moved on the page**, only its numbers changed. A piece cannot be turned at an angle. On a phone there is no such view.
 
 ## Opening a design in flo2
 
@@ -91,7 +107,7 @@ page works the shape out, lists its numbers, and a person types another: the sha
 - **A reason is asked for, and no calculation.** The next chat is told that no calculation holds the new number, and which hold the old one.
 - **A file with a step the page has not learned is told of and not changed here.** `page/steps.js` knows boxes and cylinders, and a loft
   between two outlines of the same form (a wing), joined and cut. It counts a step as known only when every word of it is.
-- `page/shape-engine.js` works the shape out, in a worker, with the library in `page/vendor/` that joins and cuts (Manifold, WebAssembly). It is
+- `page/shape-engine.js` works the shape out, in a worker that `page/ask-engine.js` starts, with the library in `page/vendor/` that joins and cuts (Manifold, WebAssembly). It is
   fetched when the first such file is opened. The page's rules do not let that library run, so flo2.io serves this one file with rules of its own
   (flo2's `ops/Caddyfile`), and `serve.py` does the same here.
 
