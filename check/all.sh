@@ -9,8 +9,8 @@ cd "$(dirname "$0")"
 [ $# -gt 0 ] || set -- chromium firefox webkit
 bad=0
 for BROWSER; do
-  export BROWSER; parts="files standing word records entering deciding allocating needs story hub own draw about save open edit clash lost out first fields typing change kept"; [ $BROWSER = firefox ] || parts+=" phone"
-  printf '%s\n' $parts | xargs -P "$(nproc)" -I{} node check.mjs {} || bad=1
+  export BROWSER; parts="files standing word records entering deciding allocating shapes needs story hub own draw about save open edit clash lost out first fields typing change kept"; [ $BROWSER = firefox ] || parts+=" phone"
+  printf '%s\n' $parts | xargs -P "$(nproc)" -I{} ./one.sh {} || bad=1
 done
 [[ " $* " != *" chromium "* ]] || BROWSER=chromium node check.mjs size || bad=1
 exit $bad

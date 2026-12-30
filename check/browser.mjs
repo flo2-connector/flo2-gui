@@ -12,7 +12,7 @@ const HELD = [[2, "Control"], [8, "Shift"]];
 
 export async function start(port, gateway, who) {
   const server = spawn("python3", [join(here, "..", "serve.py"), String(port), ...(gateway ? [gateway] : []), ...(who ? [who] : [])]);
-  const browser = await playwright[BROWSER].launch();
+  const browser = await playwright[BROWSER].launch({ headless: !process.env.ON_A_SCREEN });
   let context, page;
   /* phones: whether it can pass for a phone; Playwright's Firefox can't. fingers: whether swipes and pinches can be made in it, and
      characters built up from several keys; Playwright itself only taps and types, and Chromium takes the rest. */
@@ -89,6 +89,12 @@ export async function start(port, gateway, who) {
     const png = (await page.locator(selector).first().screenshot()).toString("base64"), other = await context.newPage();
     const light = await other.evaluate(async (data) => { const i = new Image(); i.src = "data:image/png;base64," + data; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const x = c.getContext("2d"); x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data; let sum = 0; for (let k = 0; k < d.length; k += 4) sum += (d[k] + d[k + 1] + d[k + 2]) / 3; return Math.round(sum / (d.length / 4)); }, png);
     await other.close(); return light;
+  };
+  /* How many clearly different tones, brighter than what is behind them, take up a part of the page: a block that is lit has three. */
+  b.tones = async (selector) => {
+    const png = (await page.locator(selector).first().screenshot()).toString("base64"), other = await context.newPage();
+    const tones = await other.evaluate(async (data) => { const i = new Image(); i.src = "data:image/png;base64," + data; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const x = c.getContext("2d"); x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data, n = {}; for (let k = 0; k < d.length; k += 4) { const t = Math.round((d[k] + d[k + 1] + d[k + 2]) / 3); if (t > 80) n[t] = (n[t] ?? 0) + 1; } const large = Object.keys(n).map(Number).filter((t) => n[t] > d.length / 4 / 200); return large.filter((t, k) => !k || t - large[k - 1] > 4).length; }, png);
+    await other.close(); return tones;
   };
   b.top = () => b.run("page.design.top");
   b.shot = async (name) => { await sleep(150); await page.screenshot({ path: join(out, `${name}-${BROWSER}.png`) }); };

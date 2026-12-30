@@ -61,6 +61,20 @@ with to view, it is only looked at.
 again flo2's `drawing-table.ts`. The places are kept by flo2 beside the design, so
 moving a box is no change to the design.
 
+## The shapes of its parts
+
+A shape is a file of the design that can be seen and turned: a `.glb`, `.stl` or `.3mf`. The page asks for them once the drawing is there. A box
+lists its own, the top lists all, and one that is opened stands in the drawing's place, under `&shape=<file name>` in the address.
+
+    GET /api/design-records/<id>/shapes     200 { shapes: [{ file, bytes, modified, boxes: [{ id, name }] }] }
+    GET /api/files/<id>/<name>/link         200 { link }          an address the file itself comes from, for 15 minutes
+
+- `boxes` are the parts it was made for: its record in the design was made for the part itself, or for something the part does. With none,
+  the page lists it apart and says that a chat can tell whose shape it is.
+- A flo2 that does not know the first address yet answers 404, and the page shows no shapes.
+- `page/shape.js` reads the file and shows it, and knows nothing of designs. It is fetched, with the library in `page/vendor/`, when the first
+  shape is opened. Its pieces have the names the file gives them. A `.glb` counts in metres, a `.3mf` says its units, an `.stl` says none.
+
 ## A design's records
 
 `&view=records` beside `design` is the other view of the same design: its records by kind (`page/records.js`). `&record=<id>` is the
