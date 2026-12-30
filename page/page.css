@@ -69,6 +69,7 @@ label input, label textarea, label select { font-size:15px; color:var(--ink); }
 #views { display:flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
 #views > * { padding:6px 12px; border:0; border-radius:0; color:inherit; text-decoration:none; }
 #views [aria-current] { background:#24584a; font-weight:600; }
+@media (max-width:480px) { #views > * { padding:6px 7px; } } /* so that Open stands beside them on a phone */
 #records { flex:1; position:relative; min-width:0; overflow:auto; padding:14px; overflow-wrap:anywhere; }
 #records h2 { margin-bottom:8px; }
 #waiting:not(:empty) { margin-bottom:18px; padding:14px 14px 8px; background:var(--side); border:1px solid var(--accent); border-radius:6px; }

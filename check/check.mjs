@@ -623,7 +623,10 @@ const parts = {
     await b.stepBack(); check("and to the list with none open", await opened("Details") && !/record=/.test(await where()));
 
     /* the two views */
+    const filesAt = () => b.run("[...document.querySelectorAll('#views a')].find((a)=>a.textContent==='Files and sharing')?.getAttribute('href')");
+    check("its files and sharing on the account page are one click away", (await filesAt()) === "/account/#abc", await filesAt());
     await b.led(() => b.link("Drawing")); check("the drawing is the other view", (await b.run("page.design.opened.name")) === "Watering" && (await b.text("#views [aria-current]")) === "Drawing");
+    check("and from the drawing too", (await filesAt()) === "/account/#abc", await filesAt());
     await b.into("cmp:sys"); await b.click(await b.where("cmp:tank"));
     await b.led(() => b.link("Records")); check("what is picked there is open here", await opened("Not opened") && /record=cmp%3Atank/.test(await where()), await where());
     await open("&record=cap:fills"); await isOpen("fills"); await b.led(() => b.link("Drawing"));
@@ -637,6 +640,7 @@ const parts = {
       await open("", { width: 390, height: 780, scale: 3, phone: true }); await b.until("document.querySelector('#rows li')");
       const seen = (id) => b.run(`document.querySelector('${id}').getBoundingClientRect().height>0`), wide = () => b.run("document.documentElement.scrollWidth<=innerWidth && document.querySelector('#records').scrollWidth<=document.querySelector('#records').clientWidth+1");
       check("on a phone the list has the whole width, and nothing runs out of it", (await seen("#records")) && !(await seen("#panel")) && await wide());
+      check("and what leads elsewhere stands on one line", await b.run("Math.abs(document.querySelector('#views').getBoundingClientRect().top-document.querySelector('#open').getBoundingClientRect().top)<12"), await b.run("['#views','#open'].map((q)=>JSON.stringify(document.querySelector(q).getBoundingClientRect())).join()"));
       await b.shot("8-records-phone");
       await b.run("document.querySelector('#rows .record').scrollIntoView({block:'center'})"); await b.tap(await b.middle("#rows .record"));
       check("a tap opens the record over it", await opened("The beds never dry out") && (await seen("#panel")) && !(await seen("#records")));
