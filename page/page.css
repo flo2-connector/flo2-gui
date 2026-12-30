@@ -157,3 +157,7 @@ tbody th button { width:100%; padding:2px 0; border:0; background:none; text-ali
 .waits { margin:0; padding:7px 0; border-bottom:1px solid var(--line); }
 .waits summary { color:var(--ink); }
 .waits p { margin:8px 0 0; }
+.word { margin:10px 0 4px; }
+.word .actions, .word > button, .waits > button { margin-top:8px; }
+#to-word:empty { display:none; }
+.main { background:#24584a; border-color:var(--accent); font-weight:600; }
