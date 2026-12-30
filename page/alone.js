@@ -2,14 +2,15 @@
    sends nothing anywhere and keeps nothing: a reload forgets the files (dec:how-the-page-reads-exported-files-by-itself-2026-12-29).
    one-file.py makes one file of this and what it needs. */
 import { createDrawing } from "./drawing.js";
-import { fromExports, fromPage, looksExported, isExport } from "./exports.js";
+import { fromExports, fromPage, saysStanding, looksExported, isExport } from "./exports.js";
 import { drawingOf, KINDS, nameOf, wireName, wireWords, marksOf } from "./tiers.js";
-import { standingOf, waiting, WAITS } from "./standing.js";
+import { standingOf, waiting, WAITS, OWES, FILES } from "./standing.js";
 import { $, el, button, list, viewOnly, pathTo } from "./elements.js";
 
 const NOT_LOOKED_IN = /(^|\/)(\.[^/]+|node_modules)\//; // .git, .venv and such, in a folder that is handed over
 let hub = null, path = [], from = "", notUsed = [], apart = [];
 let handed = new Map(); // the exports handed over so far, by the design's id: what is picked later is added to them
+let written = null; // the data of the page flo2-core wrote, where it says how each design stands: it goes together with the exports
 const boxesOnPath = () => { let l = hub.top; return path.map((id) => { const b = l.boxes.find((x) => x.id === id) ?? { id, name: hub.name, inside: hub.own }; l = b.inside; return b; }); };
 const level = () => boxesOnPath().at(-1)?.inside ?? hub.top;
 const boxOf = (id) => level().boxes.find((b) => b.id === id);
@@ -27,7 +28,7 @@ drawing.allow({ change: false, move: false });
 const day = (time) => { const d = new Date(time); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 async function take(files) {
   $("message").textContent = "";
-  const found = new Map(handed), bad = [], older = [];
+  const found = new Map(handed), bad = [], older = [], pages = [];
   let any = false;
   try {
     for (const file of files) {
@@ -36,10 +37,8 @@ async function take(files) {
       const start = await file.slice(0, 300).text();
       if (/\.html?$/i.test(at)) {
         if (!/^<!doctype html>\s*<!-{2} flo2-core page /i.test(start)) continue;
-        const data = fromPage(await file.text());
-        handed = new Map(); apart = []; notUsed = [];
-        stands = null;
-        return shown(drawingOf(data), `As written by ${data.made_by} on ${data.made_on}.`);
+        pages.push({ data: fromPage(await file.text()), at, time: file.lastModified });
+        continue;
       }
       if (!looksExported(start)) continue;
       let x; try { x = JSON.parse(await file.text()); } catch { bad.push(at); continue; }
@@ -53,12 +52,21 @@ async function take(files) {
         if (newer) found.set(x.graph_id, { x, at, time: file.lastModified });
       }
     }
-    if (!any) throw new Error(bad.length ? `This could not be read as the export of a design: ${bad.join(", ")}.` : "There is no exported design in what you picked. An export is the file export_graph writes, such as design.json.");
-    const read = fromExports([...found.values()].map((f) => f.x));
-    stands = standingOf([...found.values()].map((f) => f.x), read.data).map((r) => ({ ...r, file: found.get(r.id) }));
-    handed = found; apart = read.apart; notUsed = [...older, ...bad.map((at) => `${at}: could not be read.`)];
+    if (!any && !pages.length) throw new Error(bad.length ? `This could not be read as the export of a design: ${bad.join(", ")}.` : "There is no exported design in what you picked. An export is the file export_graph writes, such as design.json.");
+    /* Of several pages the last written. One that says how each design stands goes with the exports of those designs; any other is shown alone. */
+    const [last, ...rest] = pages.sort((a, b) => (a.data.made_on < b.data.made_on ? 1 : a.data.made_on > b.data.made_on ? -1 : b.time - a.time)), page = last?.data ?? written;
+    const together = page && saysStanding(page) && page.designs.some((d) => found.has(d.id));
+    older.push(...rest.map((p) => `${p.at}: another page flo2-core wrote.`), ...bad.map((at) => `${at}: could not be read.`));
+    if (last && !together) {
+      handed = new Map(); written = saysStanding(page) ? page : null; apart = []; notUsed = [...older, ...(any ? ["The exported files: they are not of the page that is shown."] : [])];
+      stands = written && standingOf([], page, page);
+      return shown(drawingOf(page), `As written by ${page.made_by} on ${page.made_on}.`);
+    }
+    const all = [...found.values()].map((f) => f.x), read = together && !found.has(page.of) ? { data: page, apart: [] } : fromExports(all);
+    handed = found; written = together ? page : null; apart = read.apart; notUsed = older;
+    stands = standingOf(all, read.data, written).map((r) => ({ ...r, file: found.get(r.id) }));
     const times = [...found.values()].map((f) => day(f.time)).sort(), days = [...new Set([times[0], times.at(-1)])];
-    shown(drawingOf(read.data), `Read from ${found.size} ${found.size === 1 ? "file" : "files"} last changed ${days.length === 1 ? "on" : "between"} ${days.join(" and ")}.`);
+    shown(drawingOf(read.data), `Read from ${found.size} ${found.size === 1 ? "file" : "files"} last changed ${days.length === 1 ? "on" : "between"} ${days.join(" and ")}${written ? `, and from the page ${written.made_by} wrote on ${written.made_on}` : ""}.`);
   } catch (e) { $("message").textContent = e.message; }
 }
 function shown(next, said) {
@@ -105,27 +113,36 @@ function placeOf(design) {
 }
 
 /* ---- how every design stands ---- */
-const many = (n, one) => `${n} ${n === 1 ? one : one + "s"}`;
+const many = (n, one, more = one + "s") => `${n} ${n === 1 ? one : more}`;
 const MOVED = "Changed since";
-const lookedAt = (r) => (r.isHub ? "The hub itself" : !r.waits ? "File not handed over" : r.moved ? MOVED : r.moved === false ? "The same" : r.isPinned ? "Never looked" : "Not named by the hub itself");
+const lookedAt = (r) => (r.isHub ? "The hub itself" : !r.waits ? "File not handed over" : !r.hubRead ? "The hub's file not handed over" : r.moved ? MOVED : r.moved === false ? "The same" : r.isPinned ? "Never looked" : "Not named by the hub itself");
 function listAll() {
   trail([{ id: STANDING, name: "How every design stands" }]);
   document.title = `How every design stands · ${hub.name} · flo2`;
   const read = stands.filter((r) => r.waits), all = (kind) => read.reduce((n, r) => n + r.waits[kind].length, 0), moved = stands.filter((r) => r.moved).length, unread = stands.length - read.length;
-  const number = (n) => el("td", { className: n ? "number" : "number quiet", textContent: n || "–" });
+  const number = (n) => el("td", { className: n ? "number" : "number quiet", textContent: n === null ? "?" : n || "–" });
+  const filed = read.length > 0, counted = stands.filter((r) => r.owes), broken = counted.filter((r) => r.owes.broken), notCounted = stands.length - counted.length;
+  const waitsSaid = !filed ? `Waiting for a person: ${many(stands.reduce((n, r) => n + waiting(r), 0), "question or decision", "questions and decisions")}, in ${many(stands.filter(waiting).length, "design")} of ${stands.length}.`
+    : `Waiting for a person's word: ${WAITS.map(([kind, , one]) => many(all(kind), one)).join(", ").replace(/, ([^,]*)$/, " and $1")}, in ${many(read.filter(waiting).length, "design")} of ${stands.length}. ${
+      moved ? `${many(moved, "design")} changed since the hub last looked.` : "None is known to have changed since the hub last looked."}${unread ? ` ${many(unread, "file")} not handed over.` : ""}`;
+  const owesSaid = written && [broken.length ? `Broken: ${many(broken.reduce((n, r) => n + r.owes.broken, 0), "thing")}, in ${many(broken.length, "design")}.` : counted.length ? "Nothing counted is broken." : "",
+    notCounted ? `What is owed is not known of ${many(notCounted, "design")}.` : "", written.of === stands[0].id ? FILES[written.designs[0].exported_file] : ""].filter(Boolean).join(" ");
+  const heads = ["Design", ...(filed ? [...WAITS.map(([, title]) => title), "Open ideas"] : ["Waits for a person"]), ...(written ? OWES.map(([, title]) => title) : []), ...(filed ? ["Since the hub last looked", "File of"] : [])];
+  const isNumber = (title) => !["Design", "Since the hub last looked", "File of"].includes(title);
   $("records").replaceChildren(
     el("h2", { textContent: "How every design stands" }),
-    el("p", { id: "sum", textContent: `Waiting for a person's word: ${WAITS.map(([kind, , one]) => many(all(kind), one)).join(", ").replace(/, ([^,]*)$/, " and $1")}, in ${many(read.filter(waiting).length, "design")} of ${stands.length}. ${
-      moved ? `${many(moved, "design")} changed since the hub last looked.` : "None is known to have changed since the hub last looked."}${unread ? ` ${many(unread, "file")} not handed over.` : ""}` }),
-    el("p", { className: "quiet", textContent: `${from} A file does not say whether its design was changed after it was exported.` }),
+    el("p", { id: "sum", textContent: waitsSaid }),
+    owesSaid ? el("p", { id: "owed", textContent: owesSaid }) : "",
+    el("p", { className: "quiet", textContent: `${from} ${filed ? "A file does not say whether its design was changed after it was exported." : "What changed since is not on it."}` }),
     el("div", { className: "wide" }, el("table", {},
-      el("thead", {}, el("tr", {}, ["Design", ...WAITS.map(([, title]) => title), "Open ideas", "Since the hub last looked", "File of"].map((t) => el("th", { scope: "col", textContent: t })))),
+      el("thead", {}, el("tr", {}, heads.map((t) => el("th", { scope: "col", className: isNumber(t) ? "number" : "", textContent: t })))),
       el("tbody", {}, stands.map((r) => el("tr", { className: r.id === row ? "here" : "", onclick: () => pickRow(r.id) },
         el("th", { scope: "row" }, button(r.name, null, { ariaPressed: String(r.id === row) })),
-        ...(r.waits ? [...WAITS.map(([kind]) => number(r.waits[kind].length)), number(r.waits.ideas.length)] : [0, 1, 2, 3].map(() => el("td", { className: "number quiet", textContent: "?" }))),
-        el("td", { className: r.moved || !r.waits ? "bad" : "quiet", textContent: lookedAt(r) }),
-        el("td", { className: "quiet date", textContent: r.file ? day(r.file.time) : "" })))))),
-    el("p", { className: "quiet", textContent: "Not on this page yet: what each design owes, such as missing checks and open defects, and whether its file is behind the design itself. flo2-core works those out: ask it for loop_status." }),
+        ...(!filed ? [r.owes ? r.owes.waits_for_a_person : null] : r.waits ? [...WAITS.map(([kind]) => r.waits[kind].length), r.waits.ideas.length] : [null, null, null, null]).map(number),
+        ...(written ? OWES.map(([kind]) => number(r.owes?.[kind] ?? null)) : []),
+        ...(filed ? [el("td", { className: r.moved || !r.waits ? "bad" : "quiet", textContent: lookedAt(r) }), el("td", { className: "quiet date", textContent: r.file ? day(r.file.time) : "" })] : [])))))),
+    el("p", { className: "quiet", textContent: written ? `What each design owes was counted by ${written.made_by} on ${written.made_on}. A question mark is what is not known.`
+      : "Not among these files: what each design owes, such as missing checks and open defects. flo2-core 0.4.0 or later counts it: ask your agent for its page of this hub with how each design stands (graph_report, with standing among the lists of page), and pick that page too." }),
     $("message"));
   rowPanel();
 }
@@ -135,20 +152,30 @@ function pickRow(id) {
   document.querySelector("#records tr.here button")?.focus({ preventScroll: true });
 }
 const words = (items) => items.map((i) => el("details", { className: "waits" }, el("summary", { textContent: i.name }), i.on ? el("p", { className: "quiet", textContent: `Put to ${i.on}.` }) : null, i.words && i.words !== i.name ? el("p", { className: "words", textContent: i.words }) : null, el("p", { className: "quiet", textContent: i.id })));
+/* What a design owes, in words: the counts that are not nought. */
+function owed(r) {
+  const o = r.owes, said = o ? OWES.filter(([kind]) => o[kind]).map(([kind, , one, more]) => `${many(o[kind], one, more)}.`) : [];
+  if (o && !r.waits && o.waits_for_a_person) said.unshift(`${many(o.waits_for_a_person, "question or decision waits for a person", "questions and decisions wait for a person")}. Its exported file says which: pick that too.`);
+  if (o?.unsurfaced_gaps === null) said.push("Whether it has gaps was not worked out in time.");
+  if (o?.structural_defects === null) said.push("Whether it is put together soundly was not worked out in time.");
+  if (!said.length) said.push(o ? "Nothing." : o === null ? "It was not worked out in time." : "It was not read when flo2-core counted, so what it owes is not known.");
+  return [el("h3", { textContent: "What it owes" }), el("ul", { id: "owes" }, said.map((t) => el("li", { textContent: t })))];
+}
 function rowPanel() {
   const r = stands.find((x) => x.id === row);
   document.body.classList.toggle("one-open", !!r);
-  if (!r) return $("panel").replaceChildren(el("h2", { textContent: "How every design stands" }), el("p", { textContent: "Pick a design to read what waits for a person's word in it." }), el("p", { className: "quiet", textContent: "An open idea was written down to come back to. It waits for nobody." }));
+  if (!r) return $("panel").replaceChildren(el("h2", { textContent: "How every design stands" }), el("p", { textContent: `Pick a design to read what waits for a person's word in it${written ? ", and what it owes" : ""}.` }), el("p", { className: "quiet", textContent: "An open idea was written down to come back to. It waits for nobody." }));
   const place = r.isHub ? null : placeOf(r.id), pin = r.seenOn ? ` The hub last looked on ${r.seenOn}.` : "";
   $("panel").replaceChildren(...[
     button("Back to the list", () => pickRow(null), { id: "to-list" }),
     el("h2", { textContent: r.name }),
     r.isHub ? el("p", { className: "quiet", textContent: "This is the hub's own design." })
       : !r.waits ? el("p", { textContent: "Its file was not handed over, so what waits in it is not known." })
-      : el("p", { className: r.moved ? "" : "quiet", textContent: (r.moved ? "It changed since the hub last looked, so what the hub says of it may be out of date." : r.moved === false ? "It is as the hub last saw it." : r.isPinned ? "The hub never recorded what this design looked like, so nothing says whether it changed." : "Another design names it, and the hub itself does not.") + pin }),
+      : el("p", { className: r.moved ? "" : "quiet", textContent: (r.moved ? "It changed since the hub last looked, so what the hub says of it may be out of date." : r.moved === false ? "It is as the hub last saw it." : !r.hubRead ? "The hub's own file was not handed over, so nothing says whether this design changed." : r.isPinned ? "The hub never recorded what this design looked like, so nothing says whether it changed." : "Another design names it, and the hub itself does not.") + pin }),
     r.isHub || place ? el("div", { className: "actions" }, button("Show it on the drawing", () => showOnDrawing(r))) : null,
     ...(r.waits ? WAITS.flatMap(([kind, title]) => (r.waits[kind].length ? [el("h3", { textContent: `${title}: ${r.waits[kind].length}` }), ...words(r.waits[kind])] : [])) : []),
     r.waits && !waiting(r) ? el("p", { textContent: "Nothing in it waits for a person's word." }) : null,
+    ...(written ? owed(r) : []),
     r.waits?.ideas.length ? el("details", {}, el("summary", { textContent: `Open ideas: ${r.waits.ideas.length}` }), words(r.waits.ideas)) : null,
   ].filter(Boolean));
   $("panel").scrollTop = 0;
