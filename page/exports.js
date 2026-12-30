@@ -103,6 +103,8 @@ export function fromPage(text) {
   if (version !== "1") throw new Error("This page was written by a newer flo2-core than this one knows. Use a newer copy of this page.");
   return JSON.parse(/<script type="application\/json" id="designs">([\s\S]*?)<\/script>/.exec(text)[1]);
 }
+/* Whether such a page says how each design stands: only where that was asked for (`standing`, since flo2-core 0.4.0). */
+export const saysStanding = (data) => data.designs.some((d) => d.standing !== undefined);
 /* Whether a file can be the export of a design, by how it starts: a folder holds many other files, some of them large. */
 export const looksExported = (start) => /^\s*\{\s*"content_hash"\s*:/.test(start);
 export const isExport = (x) => typeof x?.graph_id === "string" && Array.isArray(x.nodes) && Array.isArray(x.edges);

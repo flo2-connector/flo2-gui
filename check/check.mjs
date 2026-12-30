@@ -1539,8 +1539,8 @@ const parts = {
     await b.hand("some-files", [{ name: "hub.json", mimeType: "application/json", buffer: readFileSync(at("hub.json")) }, { name: "twice.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(older)) }]);
     check("of two files of one design the newer is shown, and the other is said", /Files not used: 1.*an older file of the same design/s.test(await panel()), await panel());
     if (BROWSER === "chromium") {
-      await b.hand("a-folder", fileURLToPath(new URL("files/town", import.meta.url)));
-      check("a folder is looked through for them", /The town/.test(await trail()), await trail());
+      await open(); await b.hand("a-folder", fileURLToPath(new URL("files/town", import.meta.url)));
+      check("a folder is looked through for them, and the page flo2-core wrote with the counts goes with them", (await trail()) === "The town" && /Read from 6 files.*and from the page flo2-core/.test(await panel()) && /Files not used: 1.*by-flo2-core\.html: another page/s.test(await panel()), await panel());
     }
     await b.reload();
     check("a reload forgets the files", (await b.run("page.design")) === null);
@@ -1568,7 +1568,7 @@ const parts = {
     const pin = (id, more) => Object.assign(hub.nodes.find((n) => n.node_id === id).properties, more);
     pin("dep:mill", { design_export_hash: "sha256:before", design_export_seen_at: "2026-11-02" }); pin("dep:grain", { design_export_hash: grain.content_hash, design_export_seen_at: "2026-11-03" });
     const asFile = (x, n) => ({ name: `${n}.json`, mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ content_hash: x.content_hash, ...x })) }), files = [hub, mill, grain, attic, alone].map(asFile);
-    const panel = () => b.text("#panel"), trail = () => b.text("#trail"), rows = () => b.run(`[...document.querySelectorAll("tbody tr")].map((r)=>[...r.children].slice(0,6).map((c)=>c.textContent).join("|"))`);
+    const panel = () => b.text("#panel"), trail = () => b.text("#trail"), rows = () => b.run(`[...document.querySelectorAll("tbody tr")].map((r)=>[...[...r.children].slice(0,5),[...r.children].at(-2)].map((c)=>c.textContent).join("|"))`);
     const pickRow = (name) => b.button(name), one = fileURLToPath(new URL(`out/flo2-gui-standing-${BROWSER}.html`, import.meta.url));
     execFileSync("python3", [fileURLToPath(new URL("../one-file.py", import.meta.url)), one]);
     const open = (more = {}) => b.open({ file: pathToFileURL(one).href + "?check", ...more });
@@ -1579,7 +1579,7 @@ const parts = {
     check("each design has a row, the hub first, then the one with the most waiting", seen.join("\n") === ["The town|–|–|–|–|The hub itself", "Mill|1|2|1|1|Changed since", "Grain|–|–|1|–|The same", "Alone|–|–|–|–|Never looked", "Attic|–|–|–|–|Never looked", "Gear|?|?|?|?|File not handed over", "The lock|?|?|?|?|File not handed over"].join("\n"), seen.join(" / "));
     const sum = await b.text("#sum");
     check("the whole is said in words", sum === "Waiting for a person's word: 1 question, 2 decisions and 2 requirements, in 2 designs of 7. 1 design changed since the hub last looked. 2 files not handed over.", sum);
-    check("and how old it is, and what it does not show", /Read from 5 files last changed.*does not say whether its design was changed after/s.test(await b.text("#records")) && /Not on this page yet: what each design owes/.test(await b.text("#records")));
+    check("and how old it is, and what it does not show", /Read from 5 files last changed.*does not say whether its design was changed after/s.test(await b.text("#records")) && /Not among these files: what each design owes.*ask your agent for its page of this hub/.test(await b.text("#records")));
     await pickRow("Mill");
     const said = await panel();
     check("picking one lists what waits, and for whom", /Questions asked: 1Oak or <i>elm<\/i>\?Put to Ann\.The wheel wears\./.test(said) && /Decisions to settle: 2/.test(said) && /A roof of slatePut to Ann/.test(said) && /Requirements to accept: 1It is quietNobody is woken/.test(said) && /Open ideas: 1Sails as well/.test(said), said);
@@ -1600,7 +1600,45 @@ const parts = {
     check("one that stands inside another is shown there", (await trail()) === "The town›Mill" && /^Gear/.test(await panel()), (await trail()) + (await panel()));
     await b.press("#trail button");
     await b.hand("some-files", [new URL("files/town/by-flo2-core.html", import.meta.url)].map(fileURLToPath));
-    check("a page flo2-core wrote does not say it, so the list is not offered", !(await panel()).includes("How every design stands"), await panel());
+    check("a page flo2-core wrote without it does not offer the list", !(await panel()).includes("How every design stands"), await panel());
+
+    /* What is owed comes from a page flo2-core wrote with how each design stands. The shape is flo2-core's own; the numbers are set here. */
+    const page0 = readFileSync(new URL("files/town/by-flo2-core-standing.html", import.meta.url), "utf8"), block = /(id="designs">)([^]*?)(<\/script>)/;
+    const kinds = ["broken", "cause_not_looked_for", "fix_not_confirmed", "to_close", "waits_for_a_person", "not_moved", "unproven_capabilities", "unsurfaced_gaps", "structural_defects"];
+    const real = JSON.parse(block.exec(page0)[2]), counts = (more) => ({ ...Object.fromEntries(kinds.map((k) => [k, 0])), ...more }), set = { "The town": counts({ to_close: 1 }), Mill: counts({ broken: 2, fix_not_confirmed: 1, waits_for_a_person: 4, unproven_capabilities: 3, unsurfaced_gaps: null, structural_defects: null }), Grain: counts({ broken: 1, cause_not_looked_for: 1, not_moved: 5, unsurfaced_gaps: 12, structural_defects: 1 }), Alone: null, Attic: counts() };
+    check("flo2-core's page names the counts as this page reads them", real.designs.filter((d) => !d.not_read).every((d) => Object.keys(d.standing).sort().join() === [...kinds].sort().join()) && real.designs[0].exported_file === "current", plain(real.designs.map((d) => [d.name, d.standing, d.exported_file])));
+    const asPage = (change = () => {}, name = "town.html") => { const d = structuredClone(real); d.designs.forEach((x) => { if (x.name in set && !x.not_read) x.standing = set[x.name]; }); change(d); return { name, mimeType: "text/html", buffer: Buffer.from(page0.replace(block, (_, a, _b, c) => a + JSON.stringify(d).replaceAll("<", "\\u003c") + c)) }; };
+    const heads = () => b.run(`[...document.querySelectorAll("thead th")].map((c)=>c.textContent).join("|")`), cells = (from) => b.run(`[...document.querySelectorAll("tbody tr")].map((r)=>[r.children[0],...[...r.children].slice(${from},${from === 5 ? 13 : 10})].map((c)=>c.textContent).join("|")).join("\\n")`);
+    const OWED = "Broken|Fix not confirmed|Cause not looked for|Built, no check passed|Ready to close|Not moved in four weeks|Gaps not raised|Faults in its structure";
+    const owed = ["The town|–|–|–|–|1|–|–|–", "Mill|2|1|–|3|–|–|?|?", "Grain|1|–|1|–|–|5|12|1", "Alone|?|?|?|?|?|?|?|?", "Attic|–|–|–|–|–|–|–|–", "Gear|?|?|?|?|?|?|?|?", "The lock|?|?|?|?|?|?|?|?"].join("\n");
+    const owes = () => b.run(`[...document.querySelectorAll("#owes li")].map((l)=>l.textContent).join(" ")`);
+
+    await open(); await b.hand("some-files", files); await b.hand("some-files", [asPage()]); await b.button("How every design stands");
+    check("with that page picked too, each row has what is owed beside what waits", (await heads()).endsWith("Open ideas|" + OWED + "|Since the hub last looked|File of") && (await rows()).join() === seen.join() && (await cells(5)) === owed, (await heads()) + (await cells(5)));
+    check("what is broken is said in words, what is not known, and how the hub's file stands", (await b.text("#owed")) === "Broken: 3 things, in 2 designs. What is owed is not known of 3 designs. The hub's exported file held all that was in its design.", await b.text("#owed"));
+    check("and who counted, and when", /Read from 5 files.*and from the page flo2-core \d\S+ wrote on \d{4}-/s.test(await b.text("#records")) && /counted by flo2-core \d\S+ on \d{4}-/.test(await b.text("#records")));
+    await pickRow("Mill");
+    check("picking one says in words what it owes, and what was not worked out", (await owes()) === "2 things are broken. 1 fault may be mended, and nobody has confirmed it. 3 functions are said to be built, with no passing check. Whether it has gaps was not worked out in time. Whether it is put together soundly was not worked out in time." && /Questions asked: 1/.test(await panel()), await owes());
+    await pickRow("Attic"); check("one that owes nothing says so", (await owes()) === "Nothing.", await owes());
+    await pickRow("Alone"); check("one that was not worked out in time does not", (await owes()) === "It was not worked out in time.", await owes());
+    await pickRow("Gear"); check("nor does one flo2-core did not read", /^It was not read when flo2-core counted/.test(await owes()), await owes());
+    await pickRow("Mill"); await b.shot("26-standing-owed");
+    await b.run("document.querySelector('.wide').scrollLeft=9999");
+    check("the names stay in view while the counts are scrolled", await b.run("(()=>{const w=document.querySelector('.wide').getBoundingClientRect(),n=document.querySelector('tbody th').getBoundingClientRect();return Math.abs(n.left-w.left)<2})()"));
+    await b.press("#trail button"); await b.hand("some-files", [asPage((d) => { d.designs[0].exported_file = "changed_and_behind"; d.designs[0].name = "Another name"; d.made_on = "2027-01-02"; })]); await b.button("How every design stands");
+    check("the drawing stays that of the files, and a newer page takes the place of the older", (await trail()) === "The town›How every design stands" && /each held changes the other did not/.test(await b.text("#owed")) && /wrote on 2027-01-02/.test(await b.text("#records")), await b.text("#records"));
+
+    await open(); await b.hand("some-files", [asPage()]); await b.button("How every design stands");
+    check("that page alone gives the list too, with how many wait", (await heads()) === "Design|Waits for a person|" + OWED && (await cells(1)).split("\n")[1] === "Mill|4|2|1|–|3|–|–|?|?" && /^Waiting for a person: 4 questions and decisions, in 1 design of 7\.$/.test(await b.text("#sum")), (await cells(1)) + (await b.text("#sum")));
+    await pickRow("Mill"); check("and says where to read which", /^4 questions and decisions wait for a person\. Its exported file says which/.test(await owes()), await owes());
+    await b.press("#trail button"); await b.hand("some-files", files); await b.button("How every design stands");
+    check("in the other order it comes to the same", (await cells(5)) === owed && (await rows()).join() === seen.join(), await cells(5));
+    await open(); await b.hand("some-files", [asPage(), ...files.slice(1)]); await b.button("How every design stands");
+    check("without the hub's own file nothing says what changed, and it is said", /^Mill\|1\|2\|1\|1\|The hub's file not handed over$/m.test((await rows()).join("\n")), (await rows()).join(" / "));
+    await open(); await b.hand("some-files", [...files, asPage((d) => { d.designs = d.designs.filter((x) => x.name === "Mill"); d.of = d.designs[0].id; d.designs[0].exported_file = "behind"; })]); await b.button("How every design stands");
+    check("the page of a smaller hub in it counts for its own designs, and says nothing of this hub's file", (await b.text("#owed")) === "Broken: 2 things, in 1 design. What is owed is not known of 6 designs." && (await trail()) === "The town›How every design stands", await b.text("#owed"));
+    await open(); await b.hand("some-files", files); await b.hand("some-files", [asPage((d) => { d.of = "9".repeat(16); d.designs = [{ ...d.designs[0], id: d.of, name: "Elsewhere", names: [] }]; })]);
+    check("a page of another hub takes the place of the files", (await trail()) === "Elsewhere", await trail());
     if (b.phones) {
       await open({ width: 390, height: 780, scale: 3, phone: true }); await b.hand("some-files", files); await b.button("How every design stands");
       check("on a phone the page itself does not scroll sideways", await b.run("document.documentElement.scrollWidth<=innerWidth&&document.getElementById('records').scrollWidth<=document.getElementById('records').clientWidth"));
@@ -1609,6 +1647,8 @@ const parts = {
       check("one design takes the place of the list", await b.run("getComputedStyle(document.getElementById('records')).display==='none'&&getComputedStyle(document.getElementById('panel')).display!=='none'"));
       await b.button("Back to the list");
       check("and the list comes back", await b.run("getComputedStyle(document.getElementById('records')).display!=='none'"));
+      await b.press("#trail button"); await b.hand("some-files", [asPage()]); await b.button("How every design stands"); await b.run("document.querySelector('.wide').scrollLeft=200");
+      check("with the counts too it is the table that scrolls sideways, not the page", await b.run("document.documentElement.scrollWidth<=innerWidth&&document.getElementById('records').scrollWidth<=document.getElementById('records').clientWidth")); await b.shot("27-standing-owed-phone");
     }
     check("it asked nothing of the network", b.requests.every((r) => /^(file|data|blob):/.test(r)), b.requests.join());
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
