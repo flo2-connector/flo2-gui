@@ -96,6 +96,11 @@ label input, label textarea, label select { font-size:15px; color:var(--ink); }
 .came label { flex:1; display:flex; align-items:center; gap:10px; margin:0; padding:9px 11px; border:1px solid var(--line); border-radius:6px; background:#2f3432; color:var(--ink); font-size:15px; cursor:pointer; }
 .came label:has(:checked) { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
 .came input { display:inline-block; width:18px; height:18px; margin:0; flex-shrink:0; }
+.ticks { max-height:40vh; overflow:auto; margin-bottom:12px; padding:4px 10px; border:1px solid var(--line); border-radius:6px; }
+.ticks:empty { display:none; }
+.ticks label, .entering .tick { display:flex; align-items:center; gap:10px; margin:0; padding:8px 0; color:var(--ink); font-size:15px; cursor:pointer; }
+.ticks label[hidden] { display:none; }
+.ticks input, .tick input { display:inline-block; width:20px; height:20px; margin:0; flex-shrink:0; }
 .asks { margin-bottom:14px; }
 .asks p { margin:0 0 8px; }
 .list .asks button { width:auto; margin:0; }

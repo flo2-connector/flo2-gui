@@ -181,6 +181,20 @@ try {
       const heard = JSON.stringify(await chat("read_my_design_back", { design: saved0.id }));
       check(`${on}: a chat is told of all of it`, ["made of glass", "It stands by the window", "No milk.", "Nobody burns their hand"].every((x) => heard.includes(x)), heard.slice(0, 2500));
       await b.shot("13-end-to-end-decided-" + on);
+      /* Which boxes carry a requirement: moved with what was done for it, taken back, split, and told to a chat. */
+      const boxes3 = await b.open({ design: saved0.id, more: "&view=records&record=req:hot", fresh: false }), tick3 = (name) => boxes3.locator(".ticks label", { hasText: new RegExp(`^${name}`) }).locator("input"), press3 = (words) => boxes3.locator("#entering button", { hasText: new RegExp(`^${words}$`) }).first().click();
+      const linked = async (id) => { const got = await chat("use_design_tool", { design: saved0.id, tool: "get_node", arguments: { id, include_edges: { edge_types: ["SATISFIES", "ALLOCATED_TO", "DECOMPOSES"], limit: 50 } } }), it = got.edges ?? got.result?.edges; return it.items.map((e) => `${e.from_id} ${e.edge_type} ${e.to_id}`).sort(); };
+      await at2("The coffee is hot"); const tap3 = (await words("Component")).findIndex((x) => x.name === "tap"), was3 = await linked("req:hot"), its3 = await linked("cap:boils");
+      check(`${on}: a requirement says which box carries it, and through what`, tap3 >= 0 && /Carried by\s*urn\s*through boils the water/.test(await says()), await says());
+      await press3("Change its boxes"); await tick3("urn").uncheck(); await tick3("tap").check(); await boxes3.locator("form.entering select").selectOption({ index: 1 }); await press3("Save");
+      check(`${on}: moved, what was done for it goes along`, (await shut()) && /Carried by\s*tap\s*through boils the water/.test(await says()) && plain(await linked("cap:boils")) !== plain(its3), (await says()) + plain(await linked("cap:boils")));
+      await press3("Take back"); check(`${on}: and taken back, every link is as it was`, (await b.until("/Carried by\\s+urn/.test(document.querySelector('#panel').innerText)", 60000)) && plain([await linked("req:hot"), await linked("cap:boils")]) === plain([was3, its3]), plain([was3, its3, await linked("req:hot"), await linked("cap:boils")]));
+      await press3("Change its boxes"); await tick3("tap").check(); await boxes3.locator(".tick", { hasText: "Split it" }).locator("input").check();
+      const piece3 = (name) => boxes3.locator("form.entering label", { hasText: new RegExp(`^${name}$`) }).locator("textarea"); await piece3("urn").fill("The urn keeps it at 80 °C."); await piece3("tap").fill("The tap cools it by no more than 2 °C."); await press3("Save");
+      check(`${on}: split, there is a proposed piece for each box`, (await shut()) && /Split into\s*The tap cools.*\s*carried by tap\s*The urn keeps.*\s*carried by urn/.test(await says()) && (await words("Requirement")).filter((x) => /80 °C\.|2 °C\./.test(x.statement) && x.status === "proposed").length === 2, await says());
+      await b.shot("14-end-to-end-split-" + on);
+      const heard3 = JSON.stringify(await chat("read_my_design_back", { design: saved0.id }));
+      check(`${on}: and a chat is told of it, and what is left to ask`, /was split into/.test(heard3) && /was given to the part .{0,12}tap.{0,40} itself/.test(heard3), heard3.slice(0, 4000));
       /* A design begun with its requirements and no drawing. */
       const bare2 = await b.open(); await b.run("[...document.querySelectorAll('#views button')].find((x)=>x.textContent==='Requirements').click()");
       await bare2.locator("#needs input").fill(`Shed on ${on}`); await bare2.locator("#needs textarea").first().fill("It stays dry.\nIn winter too."); await bare2.locator("#needs .main").click(); await b.until("!!page.design.saved", 60000);
