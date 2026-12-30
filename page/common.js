@@ -42,10 +42,11 @@ export function showTrail(steps) {
 }
 
 /* The two views of a design, "Drawing" and "Records", with the one the person is in marked. `other`: where the other view is to open, so that
-   what is picked in one is picked in the other. */
+   what is picked in one is picked in the other. Beside them, what the account page alone does for a design. */
 export function showViews(on, other) {
   const words = { drawing: "Drawing", records: "Records" }, to = addressOf({ design: other.design, view: on === "drawing" ? "records" : undefined, ...other });
-  $("views").replaceChildren(...Object.keys(words).map((v) => (v === on ? el("span", { ariaCurrent: "page", textContent: words[v] }) : linkTo(words[v], to, () => wayHere))));
+  $("views").replaceChildren(...Object.keys(words).map((v) => (v === on ? el("span", { ariaCurrent: "page", textContent: words[v] }) : linkTo(words[v], to, () => wayHere))),
+    el("a", { href: `/account/#${encodeURIComponent(other.design)}`, textContent: "Files and sharing", title: "Its files, the people it is shared with, a download and a copy of it, on your account page" }));
   $("views").hidden = false;
 }
 
