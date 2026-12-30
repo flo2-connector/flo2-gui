@@ -151,15 +151,18 @@ details li { margin-bottom:6px; }
 /* How every design of a hub stands. */
 .wide { overflow-x:auto; margin:14px 0; }
 table { border-collapse:collapse; width:100%; overflow-wrap:normal; } /* where it is too wide it is scrolled, in .wide */
-th, td { padding:6px 10px; border-bottom:1px solid var(--line); text-align:left; font-weight:400; }
+th, td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; font-weight:400; }
 thead th { color:var(--muted); font-size:13px; vertical-align:bottom; }
 tbody tr { cursor:pointer; }
 tbody tr:hover { background:var(--side); }
 tbody tr.here { background:#24584a; }
-tbody th { min-width:12em; }
+tbody th { min-width:min(12em,32vw); }
+table th:first-child { position:sticky; left:0; background:var(--bg); } /* the name stays in view while the counts are scrolled */
+tbody tr:hover th { background:var(--side); }
+tbody tr.here th { background:#24584a; }
 tbody th button { width:100%; padding:2px 0; border:0; background:none; text-align:left; }
 .date { white-space:nowrap; }
-.number, thead th:nth-child(n+2):nth-child(-n+5) { text-align:right; font-variant-numeric:tabular-nums; }
+.number, thead th.number { text-align:right; font-variant-numeric:tabular-nums; }
 .waits { margin:0; padding:7px 0; border-bottom:1px solid var(--line); }
 .waits summary { color:var(--ink); }
 .waits p { margin:8px 0 0; }
