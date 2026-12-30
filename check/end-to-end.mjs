@@ -147,6 +147,24 @@ try {
       check(`${on}: and opens there, in its true size`, (await b.until("!!window.page.shape", 20000)) && /60 × 40 × 26 mm/.test(await says()), (await says()) + (await b.text("#shape")));
       await b.shot("9-end-to-end-shape-" + on);
       await b.button("Back to the drawing"); check(`${on}: and the drawing is as it was`, (await b.until("!window.page.shape")) && bare(await within()) === bare(again), await says());
+      /* Its named numbers: the file put there by the page's own way for files, the record by a chat, and a number changed on the page. */
+      const steps = readFileSync(new URL("files/steps/wing.steps.json", import.meta.url), "utf8");
+      await b.run(`(async () => { const r = await fetch("/api/files/${saved0.id}/wing.steps.json", { method: "PUT", headers: { authorization: "Bearer " + await window.Clerk.session.getToken(), "content-type": "application/octet-stream" }, body: ${JSON.stringify(steps)} }); return r.status; })()`);
+      await use0("add_artifact", { id: "art:urn-wing", name: "The urn's wing", location: "wing.steps.json", artifact_type: "model" });
+      await use0("create_edge", { edge_type: "REALIZES", from_type: "Artifact", from_id: "art:urn-wing", to_type: "Component", to_id: "cmp:kettle" });
+      await b.open({ design: saved0.id, fresh: false, more: "&shape=wing.steps.json" });
+      check(`${on}: a wing kept as named steps opens, and says its numbers`, await b.until("/180 × 600 × .*Its numbers/.test(document.querySelector('#panel').textContent)", 20000), (await says()) + (await b.text("#shape")));
+      const span = `[...document.querySelectorAll('#panel label.sized')].find((l) => l.firstChild.textContent === 'span').querySelector('input')`;
+      await b.run(`(() => { const i = ${span}; i.setAttribute('data-n', ''); i.scrollIntoView(); })()`); await b.press("[data-n]"); await b.run(`${span}.select()`); await b.type("1500");
+      check(`${on}: another number is followed by the shape`, await b.until("/180 × 750 × /.test(document.querySelector('#panel').textContent)", 20000), await says());
+      await b.press("#panel textarea"); await b.type("More lift."); await b.button("Save");
+      check(`${on}: and flo2 keeps it, with why`, await b.until("/Changed the number span from 1200 mm to 1500 mm in wing\\.steps\\.json, the shape of .*Why: More lift\\./.test(document.querySelector('#panel').textContent)", 20000), await says());
+      await b.shot("9-end-to-end-numbers-" + on);
+      await b.open({ design: saved0.id, fresh: false, more: "&shape=wing.steps.json" });
+      check(`${on}: and it is there when the shape is opened anew`, await b.until("/180 × 750 × /.test(document.querySelector('#panel').textContent)", 20000), await says());
+      const toldOf = JSON.stringify((await chat("read_my_design_back", { design: saved0.id })).changed_on_flo2_io ?? {});
+      check(`${on}: the next chat is told what changed and why`, /span from 1200 mm to 1500 mm/.test(toldOf) && /More lift/.test(toldOf), toldOf.slice(0, 1500));
+      await b.button("Back to the drawing"); await b.until("!window.page.shape");
 
       /* The same design as its records. */
       await use0("add_requirement", { id: "req:hot", name: "The coffee is hot", statement: "At least 80 °C in the cup.", status: "accepted" });

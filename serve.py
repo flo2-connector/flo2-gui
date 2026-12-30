@@ -5,6 +5,8 @@ POLICY = ("default-src 'self'; script-src 'self' https://clerk.flo2.io https://c
           "connect-src 'self' https://clerk.flo2.io; img-src 'self' https://img.clerk.com data:; "
           "style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; frame-src https://challenges.cloudflare.com; "
           "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+# The one file with rules of its own, in which the library that joins and cuts shapes may run (WebAssembly).
+ENGINE, ENGINE_POLICY = "/shape-engine.js", "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8770
 GATEWAY = sys.argv[2] if len(sys.argv) > 2 else None
 # In place of flo2.io's sign-in, for a gateway started with FLO2_ENV=development, which takes such a session. No real one does.
@@ -14,7 +16,7 @@ SIGN_IN = f'''window.Clerk = {{ load: async () => {{}}, session: {{ getToken: as
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self):
-        self.send_header("Content-Security-Policy", POLICY)
+        self.send_header("Content-Security-Policy", ENGINE_POLICY if self.path.split("?")[0] == ENGINE else POLICY)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Cache-Control", "no-cache")
         super().end_headers()

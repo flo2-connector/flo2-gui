@@ -1,6 +1,7 @@
 // The page's own checks, in the browser BROWSER names. One part each, so they can run side by side; see all.sh.
 import { start, sleep, BROWSER } from "./browser.mjs";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { glb, packed, pictured, stl, threeMf } from "./shape-files.mjs";
@@ -1777,6 +1778,115 @@ const parts = {
     check("no errors in any of it", ![...wrong, ...b.troubles].length, [...wrong, ...b.troubles].join(" | "));
     await anew({ before: before() + ";{const its=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...o){return /webgl/.test(kind)?null:its.call(this,kind,...o)}}", more: "&shape=pump.glb" });
     check("a browser that has no 3D is told so", await b.until("/can't show shapes here/.test(document.querySelector('#shape').textContent)", 15000), await b.text("#shape"));
+  },
+
+  /* The named numbers of a shape: told, typed over, followed by the shape, and saved with a reason. */
+  async numbers(b, check) {
+    const { first } = editing(b), here = (name) => readFileSync(new URL(`files/steps/${name}.steps.json`, import.meta.url), "utf8"), wrong = [];
+    const files = { "bracket.steps.json": here("bracket"), "wing.steps.json": here("wing"), "round.steps.json": here("bracket").replace('"type": "cylinder"', '"type": "fillet"'), "half.steps.json": here("bracket").replace('"expr": "60 mm",\n      "unit": "mm"', '"expr": "12 cm / 2",\n      "unit": "cm"'), "nothing.steps.json": here("bracket").replace('"expr": "60 mm"', '"expr": "0 mm"'), "damaged.steps.json": "{" }, sha = (t) => createHash("sha256").update(t).digest("hex");
+    const shapes = Object.entries(files).map(([file, text]) => ({ file, bytes: text.length, modified: "2026-12-30T00:00:00.000Z", boxes: file.startsWith("bracket") ? [{ id: "cmp:pump", name: "pump" }] : [] }));
+    /* flo2's side: `window.kept` is what it keeps, `window.sent` each save, and `window.answers` what it says to the next ones in place of saving. */
+    function holding(shapes, files) {
+      const others = window.fetch, is = (status, body) => ({ status, ok: status < 300, json: async () => body });
+      window.kept = files; window.sent = []; window.answers = [];
+      window.fetch = async (url, o = {}) => {
+        if (/^\/api\/design-records\/abc\/shapes$/.test(url)) return is(200, { shapes });
+        const link = /^\/api\/files\/abc\/([^/]+)\/link$/.exec(url), file = /^\/api\/file\/(.+)$/.exec(url);
+        if (link) return is(200, { link: "https://flo2.example/api/file/" + link[1] });
+        if (file) return { ...is(200), arrayBuffer: async () => new TextEncoder().encode(window.kept[decodeURIComponent(file[1])]).buffer };
+        if (!/^\/api\/design-records\/abc\/numbers$/.test(url)) return others(url, o);
+        const body = JSON.parse(o.body); window.sent.push(body);
+        const instead = window.answers.shift(); if (instead) return is(...instead);
+        const held = JSON.parse(window.kept[body.file]); for (const n of body.numbers) held.params.find((p) => p.name === n.name).expr = n.now;
+        window.kept[body.file] = JSON.stringify(held, null, 2);
+        return is(200, { said: [`Changed ${body.numbers.map((n) => `${n.name} from ${n.was} to ${n.now}`).join(", ")}.`] });
+      };
+    }
+    const before = (role = first()) => `(${flo2Itself})(${plain(role)});(${holding})(${plain(shapes)}, ${plain(files)})`;
+    const anew = async (file, how = {}) => { wrong.push(...b.troubles); await b.open({ design: "abc", before: before(), more: `&shape=${file}`, ...how }); };
+    const says = () => b.text("#panel"), told = (words, within = 15000) => b.until(`${words}.test(document.querySelector('#panel').textContent)`, within), size = () => b.run("page.shape?.size.map((n)=>Number(n.toFixed(3)))");
+    const at = (name) => `[...document.querySelectorAll('#panel label.sized')].find((l)=>l.firstChild.textContent===${plain(name)}).querySelector('input')`;
+    const retype = async (name, words) => { await b.run(`(()=>{document.querySelectorAll('[data-n]').forEach((x)=>x.removeAttribute('data-n'));const i=${at(name)};i.setAttribute('data-n','');i.scrollIntoView();})()`); await b.press("[data-n]"); await b.run(`${at(name)}.select()`); await b.type(words); };
+    const reason = async (words) => { await b.press("#panel textarea"); await b.type(words); }, can = (label) => b.run(`[...document.querySelectorAll('#panel button')].some((x)=>x.textContent===${plain(label)}&&x.checkVisibility()&&!x.disabled)`);
+    const leaves = () => b.run("dispatchEvent(new Event('beforeunload',{cancelable:true}))");
+
+    await anew("bracket.steps.json");
+    check("a shape made of named steps is worked out and shown", await told(/Width, depth and height: 60 × 20 × 6 mm/), [await says(), await b.text("#shape"), ...b.troubles, ...b.requests.slice(-6)].join(" | "));
+    if (!(await b.run("!!page.shape"))) return;
+    check("the page itself still may not run such a library", await b.run("WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0])).then(()=>false,()=>true)"));
+    b.troubles.length = 0; // the refusal just asked for is written there by the browser
+    check("its numbers stand beside it, each in a place to type", plain(await b.run("[...document.querySelectorAll('#panel label.sized')].map((l)=>[l.firstChild.textContent,l.querySelector('input').value])")) === plain([["width", "60 mm"], ["hole", "5 mm"]]), await says());
+    check("with nothing typed there is nothing to save, and leaving asks nothing", !(await can("Save")) && await leaves());
+    await b.shot("numbers");
+    const [x, y] = await b.middle("#shape canvas"); await b.drag([x, y], [x + 120, y + 30]);
+    const facing = await b.run("page.shape.facing()"), light = await b.lightness("#shape canvas");
+    await retype("width", "72.5");
+    check("the shape follows what is typed", await told(/72\.5 × 20 × 6 mm/), await says());
+    check("seen from where the person had turned it", plain(await b.run("page.shape.facing()")) === plain(facing), plain([facing, await b.run("page.shape.facing()")]));
+    await sleep(100); check("and is drawn anew", Math.abs((await b.lightness("#shape canvas")) - light) > 0.2, plain([light, await b.lightness("#shape canvas")]));
+    check("the place typed in is not lost under the typing", await b.run(`document.activeElement===${at("width")}`) && (await b.run(`${at("width")}.value`)) === "72.5");
+    check("it can't be saved before there is a reason, and leaving asks", !(await can("Save")) && !(await leaves()), await says());
+    await retype("hole", "0"); check("a size of nothing is told, with the shape before left in place", await told(/has to be more than nothing.*The shape shown is the one before/) && plain(await size()) === "[72.5,20,6]", await says());
+    await retype("hole", "wide"); check("and so is what is no size", await told(/"wide" is not a size/), await says());
+    await retype("hole", "0.8 cm"); check("another unit is taken", await b.until("!/not a size|more than nothing/.test(document.querySelector('#panel').textContent)", 15000), await says());
+    await reason("Room for a second bolt."); check("with a reason it can be saved", await can("Save"), await says());
+    await b.shot("numbers-typed");
+    await b.button("Save");
+    check("it is saved, and said", await told(/Changed width from 60 mm to 72\.5 mm, hole from 5 mm to 8 mm/), await says());
+    const [sent] = await b.run("window.sent");
+    check("flo2 was sent the version seen, what was and what is, and why", sent.file === "bracket.steps.json" && sent.saw === sha(files["bracket.steps.json"]) && sent.why === "Room for a second bolt." && plain(sent.numbers) === plain([{ name: "width", was: "60 mm", now: "72.5 mm" }, { name: "hole", was: "5 mm", now: "8 mm" }]) && !!sent.visit && !!sent.save, plain(sent));
+    check("nothing waits any more", !(await can("Save")) && await leaves() && plain(await size()) === "[72.5,20,6]" && (await b.run(`${at("width")}.value`)) === "72.5 mm", await says());
+
+    await retype("width", "80"); await b.button("As it was");
+    check("what was typed can be let go", await told(/72\.5 × 20 × 6 mm/) && !(await can("Save")) && (await b.run(`${at("width")}.value`)) === "72.5 mm", await says());
+
+    // Somebody else changed the file meanwhile.
+    await retype("width", "90"); await reason("Wider still.");
+    await b.run("(()=>{const f=JSON.parse(window.kept['bracket.steps.json']);f.params[1].expr='7 mm';window.kept['bracket.steps.json']=JSON.stringify(f);window.answers.push([409,{error:'changed',clash:{what:'record'}}])})()");
+    await b.button("Save");
+    check("a file changed meanwhile is not written over: it is shown as it is now, with what was typed", await told(/changed by somebody else meanwhile/) && (await b.run(`${at("hole")}.value`)) === "7 mm" && (await b.run(`${at("width")}.value`)) === "90" && await can("Save"), await says());
+    await b.button("Save"); await told(/Changed width from 72\.5 mm to 90 mm/);
+    const again = await b.run("window.sent");
+    check("and saving again is over the version that is there now", again.length === 3 && again[2].saw !== again[1].saw && again[2].save !== again[1].save && plain(again[2].numbers) === plain([{ name: "width", was: "72.5 mm", now: "90 mm" }]), plain(again.slice(1)));
+
+    // Not known whether it was saved.
+    await retype("hole", "9"); await reason("A bigger bolt.");
+    await b.run("window.answers.push([502,{error:'It is not sure that all of this is saved. Press the button again in a minute: nothing is entered twice.'}])");
+    await b.button("Save"); check("when it is not sure that it is saved, the page says so and keeps what was typed", await told(/not sure that all of this is saved/) && await can("Save"), await says());
+    await b.button("Save"); await told(/Changed hole from 7 mm to 9 mm/);
+    const unsure = await b.run("window.sent.slice(-2)"); check("and the very same is sent again", plain(unsure[0]) === plain(unsure[1]), plain(unsure));
+
+    // Left with something typed, and come back to.
+    await retype("width", "33"); await told(/33 × 20 × 6 mm/); await b.button("Back to the drawing"); await sleep(200);
+    check("leaving the shape stops nothing it should not", await b.run("!page.shape && document.querySelector('#stage').checkVisibility()") && !(await leaves()));
+    await b.run(`[...document.querySelectorAll("#panel button")].find((x) => x.textContent.startsWith("bracket.steps.json")).click()`); check("and what was typed is there when it is opened again", await told(/33 × 20 × 6 mm/) && (await b.run(`${at("width")}.value`)) === "33", await says());
+
+    await anew("wing.steps.json");
+    check("a wing between two outlines is worked out and shown", await told(/180 × 600 × /), await says()); await b.shot("numbers-wing");
+    await retype("sweep", "120"); check("and follows its sweep", await told(/230 × 600 × /), await says());
+    /* What the engine makes, asked of it as the page does. */
+    const room = (file, values) => b.run(`new Promise((yes) => { const w = new Worker(new URL("shape-engine.js", document.baseURI), { type: "module" }); w.onmessage = ({ data }) => { w.terminate(); yes(data.volume ?? data.sorry); }; w.onerror = (e) => yes(String(e.message)); w.postMessage({ ask: 1, text: ${plain(files[file])}, values: ${plain(values)} }); })`);
+    for (const [name, file, values, exact, within] of [["a bracket", "bracket.steps.json", {}, 7082.190275490382, 1e-4], ["a wing", "wing.steps.json", {}, 1060309.82, 1e-4], ["the wing made longer", "wing.steps.json", { span: 1500, tip_width: 90 }, 1168731.86, 1e-4]]) {
+      const got = await room(file, values); check(`${name} has the volume SolidCraft gives it`, Math.abs(got / exact - 1) < within, `${got} for ${exact}`);
+    }
+    await anew("round.steps.json");
+    check("a file with a step this page has not learned says which, and tells its numbers", await told(/This page can't draw it yet: "Bolt hole" is a "fillet"/) && await told(/width: 60 mm/) && !(await b.run("document.querySelector('#panel label.sized')")), await says());
+    check("and what stands in the shape's place says so", /can't draw this shape yet/.test(await b.text("#shape")), await b.text("#shape"));
+    await anew("half.steps.json"); check("a number worked out from others is told in its own unit, and can't be typed over", await told(/width: 12 cm \/ 2 = 6 cm, worked out from others/) && await told(/60 × 20 × 6 mm/), await says());
+    await anew("nothing.steps.json");
+    check("a file whose numbers leave no shape says why, with its numbers there to change", await told(/length of "Plate" would be 0 mm/) && /There is no shape to show/.test(await b.text("#shape")) && !(await b.run("!!page.shape")), (await says()) + (await b.text("#shape")));
+    await retype("width", "55");
+    check("and the shape is there once they allow one, with the place typed in still held", await told(/55 × 20 × 6 mm/) && await b.run("!!page.shape && !document.querySelector('#shape p')") && await b.run(`document.activeElement===${at("width")}`) && (await b.run(`${at("width")}.value`)) === "55" && await b.run("[...document.querySelectorAll('#panel button')].some((x)=>x.textContent==='Front')"), await says());
+    await anew("damaged.steps.json"); check("a damaged file is told", await b.until("/could not be read/.test(document.querySelector('#shape').textContent)", 15000), await b.text("#shape"));
+    const looking = first(); looking.body.may_move = false;
+    await anew("bracket.steps.json", { before: before(looking) });
+    check("whoever may only look sees the shape and its numbers, and can't change them", await told(/shared with you to view, so its numbers can't be changed here/) && await told(/60 × 20 × 6 mm/) && !(await b.run("document.querySelector('#panel label.sized')")), await says());
+    if (b.phones) {
+      await anew("bracket.steps.json", { width: 390, height: 800, scale: 3, phone: true });
+      check("on a phone the numbers are read", await told(/Its numbers are changed on a computer/) && await told(/width: 60 mm/) && await b.run("document.documentElement.scrollWidth <= 390"), await says()); await b.shot("numbers-phone");
+    }
+    const others = [...wrong, ...b.troubles].filter((t) => !(/WebAssembly/.test(t) && /debugger eval code/.test(t))); // Firefox writes the refusal asked for above a moment after it
+    check("no errors in any of it", !others.length, others.join(" | "));
   },
 
   /* A person's word on what waits, and the list their agent writes it from. */

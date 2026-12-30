@@ -90,6 +90,8 @@ label input, label textarea, label select { font-size:15px; color:var(--ink); }
 .record .quiet:empty { display:none; }
 .fresh { color:var(--accent); }
 .bad { color:#f0a37a; font-weight:600; }
+.good { color:#9fd6a8; }
+.sized strong { color:var(--ink); }
 .link { display:flex; gap:6px; align-items:stretch; margin-bottom:6px; }
 .list .link button { margin:0; }
 .list .link button:not(.record) { width:auto; flex-shrink:0; }
