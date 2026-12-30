@@ -25,6 +25,7 @@ header { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; padding
 #kept { margin:0; color:var(--muted); font-size:13px; }
 #kept.bad { color:#f0a37a; }
 .tools { display:flex; flex-wrap:wrap; gap:8px; margin-left:auto; }
+.tools select { width:auto; max-width:min(260px,60vw); margin:0; }
 
 /* Two lines high, and as high as a person pulls it: the drawing below has the room. */
 #about { padding:8px 14px; background:var(--side); border-bottom:1px solid var(--line); }

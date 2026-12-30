@@ -1,7 +1,7 @@
 # Where a drawing is opened from and saved to
 
 The page opens and saves a drawing through one small object, handed to it. `page/keep-in-browser.js` is one: the drawing in this
-browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. `hubInFlo2` there has `open()` and nothing else: a hub is only looked at. A story's structure would be one more. Making a new design in flo2 is not one of these: it happens once, on the Save button (below).
+browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. `hubInFlo2` there has `open()` and nothing else: a hub is only looked at. A story's structure is not one yet: a story is only looked at, and is handed over whole ("A story to look at", below). Making a new design in flo2 is not one of these: it happens once, on the Save button (below).
 
     open()                      -> { drawing, said? }, or null when there is none; `said` is a sentence for the person, if there
                                    is something to say; throws with a sentence for the person
@@ -34,6 +34,23 @@ A drawing is plain data:
 
 A drawing made with the first version of the page had a name of its own and any number of parts at the top. `fromFirstFormat` in `designs.js` turns
 it into the form above when it is opened; the old one is kept in the browser under `flo2-drawing-before`.
+
+## A story to look at
+
+`page/story-view.js` shows a story and knows nothing of where it comes from. A site that keeps stories copies `story-view.js`,
+`stories.js`, `drawing.js`, `elements.js` and `vendor/litegraph.core-0.7.14.js` with its licence at a named commit, puts litegraph on its page
+first, and calls `showStory(story, places)`. The file's first lines say what `places` holds: the elements, and the site's own colours and word for a
+chapter. None of the five files asks anything of any address.
+
+    { name, about?, said?, events: [event], chapters: [chapter] }
+    event   = { id, name, when?, what?, loose?, elsewhere?, read? }        in the order they happened, whoever tells them and whenever
+    chapter = { id, name, arc?: { id, name }, read?, tells: [{ event, planned?, mark?, words? }] }     in the order they are told
+
+- `about` is the story's own words, `said` a sentence of the site's.
+- `loose` is an event with no place in time: it stands last, and no wire of it goes back. `elsewhere` is how many times it is told in no chapter.
+- `tells` is in the order the chapter tells them, each event once. `planned` is one it is to tell and has not told: its wire is dashed.
+  `mark` is what telling it here does for the reveal, in a word, and `words` what of it is told here.
+- `read` is where the words themselves are: [{ name, href }].
 
 ## Saving it to flo2
 
