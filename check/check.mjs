@@ -1885,7 +1885,8 @@ const parts = {
       await anew("bracket.steps.json", { width: 390, height: 800, scale: 3, phone: true });
       check("on a phone the numbers are read", await told(/Its numbers are changed on a computer/) && await told(/width: 60 mm/) && await b.run("document.documentElement.scrollWidth <= 390"), await says()); await b.shot("numbers-phone");
     }
-    check("no errors in any of it", ![...wrong, ...b.troubles].length, [...wrong, ...b.troubles].join(" | "));
+    const others = [...wrong, ...b.troubles].filter((t) => !(/WebAssembly/.test(t) && /debugger eval code/.test(t))); // Firefox writes the refusal asked for above a moment after it
+    check("no errors in any of it", !others.length, others.join(" | "));
   },
 
   /* A person's word on what waits, and the list their agent writes it from. */
