@@ -282,6 +282,37 @@ function boxesFlo2(role, many) {
   };
 }
 
+/* A flo2 that says what of all of Ann's designs it keeps, as flo2's own tests say it does. `window.next` is what goes wrong with the next ask. */
+function overviewFlo2({ designs = true, signedIn = true } = {}) {
+  const read = Date.now(), at = (minutes) => new Date(read - minutes * 60000).toISOString(), D = 1440;
+  const all = [
+    ["mill", "Mill <b>one</b>", "owner", { at: at(12), by: "Ann", mine: true }], ["barn", "Barn", "viewer", { at: at(200), by: "Ben" }], ["own", "River notes", "owner", { at: at(3 * D), by: "Ann", mine: true }],
+    ["attic", "Attic", "owner", { at: at(40 * D), by: "Ann", mine: true }], ["cellar", "Cellar", "owner", null], ["shed", "Shed", "owner", { at: at(10 * D), by: "Cid" }],
+  ];
+  const work = [
+    { design: "mill", by: "Ann", mine: true, app: "claude-code", at: at(12), writes: 14, record: { id: "dec:which-stone", name: "Which <i>stone</i>" }, increment: "epoch:the-wheel-turns-2026-12-30" },
+    { design: "mill", by: "Ann", mine: true, app: "openai-mcp", at: at(50), writes: 1, record: { id: "req:it-is-quiet-2026-12-30" } },
+    { design: "barn", by: "Ben", at: at(200), writes: 2, record: { id: "cmp:0f3a9b2c44" } },
+  ];
+  const kept = () => JSON.parse(localStorage.getItem("check-overview") ?? "{}"), say = (status, body) => ({ status, ok: status < 300, json: async () => structuredClone(body) });
+  window.asked = []; window.next = "";
+  window.Clerk = { load: async () => {}, session: signedIn ? { getToken: async () => "tok" } : null };
+  window.fetch = async (url, o) => {
+    const body = o.body && JSON.parse(o.body), what = window.next; window.next = ""; asked.push({ url, method: o.method, body });
+    if (what === "lost") throw new TypeError("gone");
+    if (url === "/api/overview/seen") { localStorage.setItem("check-overview", JSON.stringify({ seen: body.read_at })); return say(200, { seen: body.read_at }); }
+    if (url === "/api/overview/work?days=1") return say(200, { work });
+    if (url === "/api/overview/work?days=7") return say(200, { work: [...work, { design: "own", by: "Ann", mine: true, app: "claude-user", at: at(3 * D), writes: 1 }, ...Array.from({ length: 12 }, (_, i) => ({ design: "own", by: `Helper ${i}`, at: at(4 * D + i), writes: 1 }))] });
+    const { seen = window.sawBefore } = kept(), news = { mill: { all: 14, others: 0 }, barn: { all: 2, others: 2 }, shed: { all: 5, others: 3 } };
+    if (url === "/api/overview") return say(200, { read_at: new Date(read).toISOString(), since: "2026-09-24", seen: seen ?? null,
+      designs: designs ? all.map(([graphId, name, role, last]) => ({ graphId, name, role, ...(graphId === "shed" ? { being_moved: true } : {}), ...(last ? { last } : {}), ...(seen ? { changed: window.sawBefore && !kept().seen ? news[graphId] ?? { all: 0, others: 0 } : { all: 0, others: 0 } } : {}) })) : [],
+      hubs: designs ? [{ name: "River", design: "own", designs: ["mill", "barn"] }, { name: "Quiet ones", designs: ["attic"] }] : [], work: designs ? work : [] });
+    if (url.startsWith("/api/design-records/mill/record")) return say(200, { record: { id: "dec:which-stone", kind: "Decision", name: "Which stone", status: "proposed", props: { name: "Which stone", decision: "Granite." }, people: [], links: [], links_in_all: 0 } });
+    if (url.startsWith("/api/design-records/mill")) return say(200, { design: { name: "Mill", id: "mill" }, may_change: false, more: [], waiting: [], rows: [{ id: "dec:which-stone", kind: "Decision", name: "Which stone", status: "proposed" }] });
+    return say(404, { error: "There is no such design among yours." });
+  };
+}
+
 /* The made-up town with what waits for a person added to its files; the shapes are those flo2-core exports. */
 function waitingTown() {
   const read = (p) => JSON.parse(readFileSync(new URL("files/town/" + p, import.meta.url), "utf8")), hub = read("hub.json"), mill = read("mill/design.json"), grain = read("grain/design.json"), attic = read("attic/design.json"), alone = read("alone/design.json");
@@ -304,6 +335,73 @@ function waitingTown() {
   return { files, hub, mill, grain, asFile };
 }
 const parts = {
+  /* All of a person's designs on one page: what is being worked, each design, and what changed since "Seen". */
+  async overview(b, check) {
+    const at = b.address.replace("/?", "/dashboard.html?"), open = ({ says = {}, saw, more = "", ...how } = {}) => b.open({ file: at + more, before: `window.sawBefore=${JSON.stringify(saw)};(${overviewFlo2})(${JSON.stringify(says)})`, ...how });
+    const rows = (where) => b.run(`[...document.querySelectorAll(${JSON.stringify(where)})].filter((e)=>e.checkVisibility()).map((e)=>e.innerText.replace(/\\s+/g,' ').trim())`), names = () => b.run("[...document.querySelectorAll('.design .name')].filter((e)=>e.checkVisibility()).map((e)=>e.textContent).join()");
+    let page = await open();
+    check("it is read once, when it is opened", (await b.run("asked.map((a)=>a.method+a.url).join()")) === "GET/api/overview" && /^Read /.test(await b.text("#kept")), await b.run("JSON.stringify(asked)"));
+    const work = await rows("#work li");
+    check("being worked says who, with which app, in which design, the last record, when, how much, and for what", work.length === 3 && work[0] === "Mill <b>one</b> · You, with Claude Code Last changed “Which <i>stone</i>”, 12 minutes ago · 14 changes For the increment “the wheel turns”", work.join(" | "));
+    check("a record that came without its name is called by the words of its id", /^Mill .* Last changed “it is quiet”, 50 minutes ago · 1 change$/.test(work[1]), work[1]);
+    check("and one with neither is not named, nor an app nobody knows", work[2] === "Barn · Ben Last changed 3 hours ago · 2 changes", work[2]);
+    check("it does not claim that anybody is still at it", /still at it, flo2 does not know/.test(await b.text("#work")));
+    check("designs stand with the last worked first, and those left for a month are folded away", (await names()) === "Mill <b>one</b>,Barn,River notes,Shed" && /Not worked for a month: 2/.test(await b.text("#designs summary")), await names());
+    const [mill, barn, own, shed] = await rows(".design");
+    check("each says when it was last worked and by whom, its hub, and what stands in the way", /Last worked 12 minutes ago by you · In the hub River/.test(mill) && /3 hours ago by Ben · In the hub River · Shared with you/.test(barn) && /3 days ago by you · The hub River itself/.test(own) && /Last worked on .*20\d\d by Cid · Being moved just now/.test(shed), [mill, barn, own, shed].join(" | "));
+    check("nothing is counted before Seen was pressed once, and it says what pressing it does", !/\d+ changes?, |all by others/.test(await b.text("#designs")) && /Press Seen, and from then on/.test(await b.text("#designs")));
+    await b.shot("31-all-designs");
+    await b.press("#designs summary"); check("the folded ones open, one never changed since flo2 kept count among them", (await names()).endsWith("Shed,Attic,Cellar") && /Not changed since .*24.*2026/.test((await rows(".design")).at(-1)), (await rows(".design")).at(-1));
+    check("the page's own names for things are never shown", !/dec:|epoch:|graphId|undefined|null/.test(await b.run("document.body.innerText")));
+
+    /* a week */
+    await b.button("Show a week"); await b.until("document.querySelectorAll('#work li').length>4");
+    check("a week shows more, the newest first and the rest on asking", (await rows("#work li")).length === 12 && /in the last week/.test(await b.text("#work")), String((await rows("#work li")).length));
+    await b.button("Show all 16"); check("all of it", (await rows("#work li")).length === 16);
+    await b.button("Show only a day"); await b.until("document.querySelectorAll('#work li').length===3"); check("and back to a day", (await rows("#work li")).length === 3);
+
+    /* seen */
+    page = await open({ saw: "2026-12-29T19:05:00.000Z" });
+    const news = () => rows(".design .fresh");
+    check("since Seen, each design says how much changed and how much of it others did", (await news()).join(" | ") === "14 changes | 2 changes, all by others | 5 changes, 3 by others" && /counted since you pressed Seen/.test(await b.text("#designs")), (await news()).join(" | "));
+    await b.shot("32-all-designs-news");
+    await b.run("next='lost'"); await b.button("Seen"); await b.until("document.getElementById('message').textContent");
+    check("a press that did not get through says so and changes nothing", /did not answer/.test(await b.text("#message")) && (await news()).length === 3 && !(await b.run("document.getElementById('seen').disabled")), await b.text("#message"));
+    await b.button("Seen"); await b.until("!document.querySelector('.design .fresh')");
+    check("Seen starts the count again, from when the page was read and not from the press", !(await news()).length && (await b.run("asked.at(-1).body.read_at===page.all.read_at")) && (await b.run("document.activeElement.id")) === "seen", await b.run("JSON.stringify(asked.at(-1))"));
+
+    /* a hub */
+    await page.locator(".beside select").selectOption("River");
+    check("one hub narrows the whole page, its own design with it", (await names()) === "Mill <b>one</b>,Barn,River notes" && (await b.text("#designs h2")) === "The designs of River", await names());
+    await page.locator(".beside select").selectOption("Quiet ones");
+    check("where all are quiet, they are not folded away", (await names()) === "Attic" && /Nothing was changed in the last day/.test(await b.text("#work")), await names());
+    await b.reload(); check("a reload stays with that hub", (await names()) === "Attic");
+    page = await open({ more: "&hub=Gone" }); check("a hub that is no more shows all of them", (await names()).startsWith("Mill") && (await b.value(".beside select")) === "");
+
+    /* read again */
+    await b.run("next='lost'"); await b.press("#again"); await b.until("document.getElementById('message').textContent");
+    check("reading again that fails leaves what is there", /did not answer/.test(await b.text("#message")) && (await rows(".design")).length === 4 && /^Read /.test(await b.text("#kept")));
+    await b.press("#again"); await b.until("asked.length===3&&/^Read /.test(document.getElementById('kept').textContent)"); check("and it can be pressed again", (await rows(".design")).length === 4);
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+
+    /* where it leads */
+    await b.led(() => page.locator("#work .record").first().click());
+    check("a press on what is being worked opens that record", (await b.run("((a)=>[a.get('design'),a.get('view'),a.get('record')].join())(new URLSearchParams(location.search))")) === "mill,records,dec:which-stone" && /^All my designs›Mill$/.test(await b.text("#trail")), (await b.run("location.href")) + " " + (await b.text("#trail")));
+    await b.led(() => page.locator("#trail a").first().click()); check("and the trail leads back", /dashboard\.html$/.test(await b.run("location.pathname")) && (await rows(".design")).length === 4, await b.run("location.href"));
+    check("a design's name opens its records, and beside it is its drawing", /design=mill&view=records/.test(await page.locator(".design .name").first().getAttribute("href")) && /\/\?design=mill(&check)?$/.test(await page.getByLabel("Drawing of Mill").getAttribute("href")), await page.getByLabel("Drawing of Mill").getAttribute("href"));
+
+    /* keys alone */
+    await page.locator("#again").focus(); await b.key("Tab"); if ((await b.run("document.activeElement.id")) === "all") await b.key("Tab"); /* Firefox stops at what scrolls, so that keys can scroll it */ const first = await b.run("document.activeElement.tagName"); await b.key("Tab"); const second = await b.run("document.activeElement.className");
+    if (BROWSER !== "webkit") check("keys alone go through it", first === "SELECT" && second === "record", first + " " + second); // Safari's Tab passes links by, as its owner sets it
+
+    await open({ says: { designs: false } }); check("a person with no design is told so", /You have no designs in flo2 yet/.test(await b.text("#designs")) && !(await b.run("document.getElementById('seen')")) && (await b.run("document.querySelector('.beside').hidden")));
+    await open({ says: { signedIn: false } }); check("somebody not signed in is asked to, and shown nothing", /Sign in to flo2/.test(await b.text("#all")) && !(await b.run("asked.length")) && (await b.run("!!document.querySelector('#all .actions button')")));
+    if (b.phones) {
+      page = await open({ saw: "2026-12-29T19:05:00.000Z", width: 390, height: 780, scale: 3, phone: true });
+      check("on a phone it fits, and every press is wide enough for a finger", await b.run("document.documentElement.scrollWidth<=innerWidth&&document.getElementById('all').scrollWidth<=document.getElementById('all').clientWidth&&[...document.querySelectorAll('#all button, #all .actions a, #all .record')].every((e)=>!e.checkVisibility()||e.getBoundingClientRect().height>=34)"), await b.run("JSON.stringify([...document.querySelectorAll('#all button, #all .actions a, #all .record')].map((e)=>e.getBoundingClientRect().height))"));
+      await b.shot("33-all-designs-phone"); await b.run("document.getElementById('designs').scrollIntoView()"); await b.shot("34-all-designs-phone-list");
+    }
+  },
   /* Which boxes carry a requirement: given, moved with what was done for it, split, and what stands on none. */
   async allocating(b, check) {
     let page; const open = async (record, { kind = "Requirement", role = "owner", many = 0, ...how } = {}) => { page = await b.open({ design: "abc", more: `&view=records&kind=${kind}${record ? `&record=${record}` : ""}`, before: `(${boxesFlo2})(${JSON.stringify(role)},${many})`, ...how }); await b.until(record ? "document.querySelector('#panel h3')" : "document.querySelector('#rows .record')"); };

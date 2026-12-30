@@ -22,6 +22,8 @@ story's parts on the same page later, so nothing about designs goes in the drawi
   at how a story is told, only to look at, with its words and rules in `stories.js` and the made-up story it shows in `made-up-story.js`.
   The fifth, `alone.js` (`?files`), works without flo2: a person hands it the exported files of a hub, looks, and gives their word on what waits; it writes no design. `exports.js` reads them by
   flo2-core's own rules, which the check `files` holds it to; `tiers.js` makes the drawing, `standing.js` the list of how every design stands, with what each owes as a page flo2-core wrote counts it, `word.js` the list of what a person decides there, for their agent; `one-file.py` puts it all in one HTML file.
+  `dashboard.html` is another page, with `all-designs.js` and its words in `overview-words.js`: all of a person's designs, what is being worked and what changed. flo2.io has it at
+  `/account/dashboard/`, so its links to a design name the drawing page's address in full.
   `shape.js` shows a part's shape and turns it; it is the only file that touches the library for that, which `shape-library/build.sh` makes, and is
   fetched only when a shape is opened.
   `common.js` holds what they share, the trail among it, and `elements.js` what `alone.js` shares too. `drawing.js` is the only file that touches the library that draws, and knows
@@ -43,6 +45,6 @@ story's parts on the same page later, so nothing about designs goes in the drawi
     python3 one-file.py         # flo2-gui.html: the page that works without flo2, in one file; never commit one with a design in it
     check/all.sh [chromium] [firefox] [webkit]     # node 22, python 3 and Playwright's browsers; its first lines give the ready-made image
 
-flo2.io serves a copy of `page/`, at `/account/draw/`. flo2's repository holds that copy and names the commit here that it is of: a change
+flo2.io serves a copy of `page/`, at `/account/draw/`, and `dashboard.html` out of it at `/account/dashboard/` too. flo2's repository holds that copy and names the commit here that it is of: a change
 merged here reaches flo2.io only through `ops/flo2-draw-page` there, and flo2's next site deploy. `/account/`, `/connect/` and `/api/` in the
 page are flo2.io's own addresses and lead nowhere on this computer.
