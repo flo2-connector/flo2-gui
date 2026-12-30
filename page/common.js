@@ -17,7 +17,7 @@ export const asked = new URLSearchParams(location.search);
 /* ?design=<id> or ?hub=<id or name>, with `in`: the box that is looked into. */
 export const addressOf = (where) => "?" + Object.entries({ ...where, ...(asked.has("check") ? { check: "" } : {}) }).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&").replace("check=", "check");
 /* Whether an address is this one: the browser writes some letters of it, such as an apostrophe, its own way. */
-export const isHere = (to) => String(new URLSearchParams(to)) === String(new URLSearchParams(location.search));
+export const isHere = (to) => String(new URL(to, location).searchParams) === String(new URLSearchParams(location.search));
 /* Another design in flo2: a hub's own opens as its hub. */
 export const openOther = ({ id, hub }) => addressOf(hub ? { hub: id } : { design: id });
 

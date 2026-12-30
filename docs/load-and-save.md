@@ -171,6 +171,23 @@ the level, so a reload and the browser's Back come to the same place. In a desig
 - Going from one drawing to another is going to another address. The names passed on the way belong to that entry of the browser's history
   (`common.js`), and stand before the trail of what is opened.
 
+## All of a person's designs
+
+`dashboard.html` is a page of its own, over all of a person's designs. flo2.io serves it at `/account/dashboard/`, with its files where the
+drawing page's are; a link from it to a design goes to the drawing page. It shows and changes nothing, and what it shows comes out of flo2's own
+records: no design is opened for it. `page/overview-words.js` has its words. `?hub=<name>` narrows it to one hub.
+
+    GET  /api/overview                 200 { read_at, since, seen, designs, hubs, work }
+    GET  /api/overview/work?days=7     200 { work }        the last days, 1 to 7; the first address gives the last day's
+    POST /api/overview/seen { read_at }  200 { seen }
+
+- `designs`: `{ graphId, name, role, last?: { at, by, mine? }, changed?: { all, others }, being_moved?, not_available_now? }`. `last` is its newest change; without it there
+  was none since `since`, the day flo2's records begin. `changed` counts the changes since `seen`, and is there once the person has pressed "Seen".
+- `hubs`: `{ name, design?, shared_by?, designs: [id] }`; `design` is the hub's own.
+- `work`: `{ design, by, mine?, app?, at, writes, record?: { id, name? }, increment? }`, newest first: one for each person, app and design. `record` is what the
+  last change named; its id is only opened with, and its words are shown where no name came. `increment` is the last one named.
+- "Seen" sends the `read_at` the page was read with, not the time of the press: what was written in between has not been on the page.
+
 ## From files, without flo2
 
 `?files`, and the one file `one-file.py` makes, open what a person hands over: exports of designs (`export_graph` writes them), or a page flo2-core

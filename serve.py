@@ -32,8 +32,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.do_POST()
         if STAND_IN and path == "/stand-in-sign-in.js":
             return self.answer("text/javascript", SIGN_IN.encode())
-        if STAND_IN and path in ("/", "/index.html"):
-            with open(os.path.join(page, "index.html"), "rb") as f:
+        if STAND_IN and path in ("/", "/index.html", "/dashboard.html"):
+            with open(os.path.join(page, path[1:] or "index.html"), "rb") as f:
                 return self.answer("text/html; charset=utf-8", f.read().replace(b"<script ", b'<script src="stand-in-sign-in.js"></script>\n  <script ', 1))
         super().do_GET()
 

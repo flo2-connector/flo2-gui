@@ -232,6 +232,17 @@ try {
       await b.led(async () => b.click(await b.where("cmp:corner"), { count: 2 })); await opened();
       check(`${on}: and from the part that is told in it`, (await trail()) === `${hub}›Kitchen on ${on}›Kitchen on ${on} itself›Kitchen on ${on}›${name}`, await trail());
       await b.shot("9-end-to-end-hub-" + on);
+      /* The page over all of them, out of flo2's own records. */
+      const over = async () => { await b.open({ file: `http://localhost:${PAGE}/dashboard.html?check`, fresh: false }); return b.run("document.getElementById('all').innerText.replace(/\\s+/g,' ')"); }, dash = await over();
+      check(`${on}: the page over all designs shows what a chat did in one, and what the page itself did`, (await b.run("document.querySelectorAll('#work li').length")) >= 2 && dash.includes(`${name} · You`) && /Last changed “.*(minutes? ago|just now)/.test(dash), dash.slice(0, 1500));
+      check(`${on}: each design is in its hub, last worked by the person`, dash.includes(`In the hub ${hub}`) && /Last worked (just now|\d+ minutes? ago) by you/.test(dash), dash.slice(0, 3000));
+      await b.button("Seen"); await b.until("/counted since you pressed Seen/.test(document.getElementById('designs').textContent)"); await sleep(1100);
+      await use0("add_decision", { id: "dec:since-seen", name: "Said after Seen", decision: "A chat says it." });
+      const news = await over();
+      check(`${on}: after Seen, only what came later counts`, (await b.run("[...document.querySelectorAll('.design .fresh')].map((e)=>e.textContent).join()")) === "1 change" && news.includes("Last changed “Said after Seen”"), news.slice(0, 1500));
+      await b.shot("11-end-to-end-all-designs-" + on);
+      await b.led(() => b.press("#work .record")); await b.until("/Said after Seen/.test(document.getElementById('panel').textContent)");
+      check(`${on}: and a press on it opens that record`, /Said after Seen/.test(await b.text("#panel h2")) && (await trail()).startsWith("All my designs›"), await trail());
       if (LARGE) {
         /* Put in the store of a design saved from the page, whose id it keeps. */
         await b.open(); await b.type(`Large on ${on}`); await b.button("Save to flo2");

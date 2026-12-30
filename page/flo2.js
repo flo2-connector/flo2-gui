@@ -63,6 +63,12 @@ export async function saveToFlo2(drawing, { back = false } = {}) {
 export const myDesigns = async () => (await told("/api/designs")).designs;
 /* Their hubs, and those shared with them: [{ name, design?: { graphId, ... }, ... }]. */
 export const myHubs = async () => (await told("/api/hubs")).hubs;
+/* All of a person's designs at once, out of what flo2 itself keeps (docs/load-and-save.md). */
+export const overviewInFlo2 = {
+  all: () => told("/api/overview"),
+  work: async (days) => (await told(`/api/overview/work?days=${days}`)).work,
+  saw: async (readAt) => (await told("/api/overview/seen", { read_at: readAt })).seen,
+};
 /* A hub in flo2, by the id of its own design or by its name: only opened, never saved to (docs/load-and-save.md). */
 export const hubInFlo2 = (hub) => ({ open: () => told(`/api/hub-drawings/${encodeURIComponent(hub)}`) });
 
