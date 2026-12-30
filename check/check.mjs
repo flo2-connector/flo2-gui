@@ -1025,15 +1025,17 @@ const parts = {
     const design = (more) => ({ status: 200, body: { design: { name: "Watering", id: "abc" }, may_move: true, top, not_drawn: ['The interface "spare" is joined to no part.'], taken_out: [], waiting_for_a_chat: false, ...more } });
     const URL = "/api/drawings/abc", kept = { [URL + "/places"]: [{ status: 200, body: { kept: 1 } }] };
     const boxAt = (id) => b.run(`(({x,y})=>[x,y])(page.design.top.boxes.find((b)=>b.id===${JSON.stringify(id)}))`);
+    /* What was asked of flo2, and whether that is what opening a design takes: the drawing and its shapes, each read once, and nothing written. */
+    const requests = async () => plain(await b.run("asked.map((a) => (a.method ?? 'GET') + ' ' + a.url)")), onlyRead = async () => (await requests()) === '["GET /api/drawings/abc","GET /api/design-records/abc/shapes"]';
 
     await b.open({ design: "abc", before: flo2({ [URL]: [design()], ...kept }) });
-    check("a design is opened by its address, under its own name", (await b.text("#trail")) === "Watering" && (await b.run("document.title")) === "Watering · flo2" && JSON.stringify(await b.run("asked.map((a)=>a.method+' '+a.url)")) === '["GET /api/drawings/abc"]', await b.text("#panel"));
+    check("a design is opened by its address, under its own name", (await b.text("#trail")) === "Watering" && (await b.run("document.title")) === "Watering · flo2" && (await onlyRead()), (await b.text("#panel")) + (await requests()));
     check("placed boxes are where they were left", JSON.stringify([await boxAt("cmp:pump"), await boxAt("cmp:bed"), await boxAt("act:ann")]) === "[[0,0],[500,40],[0,320]]");
     const [vx, vy] = await boxAt("cmp:valve");
     check("a box nobody placed stands beside them", vx >= 730 && vy >= 0, vx + "," + vy);
     const [fx, fy] = await boxAt("cmp:feed"), [mx] = await boxAt("cmp:mix");
     check("several of them follow their own wires there, and none lies on another", fx >= 730 && fy === 0 && mx > fx && vy > 0 && vx >= 730, JSON.stringify([fx, fy, mx, vx, vy]));
-    check("nothing is written by opening it, and there is nothing to undo", (await b.run("asked.length")) === 1 && await b.run("document.getElementById('undo').disabled"));
+    check("nothing is written by opening it, and there is nothing to undo", (await onlyRead()) && await b.run("document.getElementById('undo').disabled"), await requests());
     check("what a picture can't show is said", /not drawn: 1/.test(await b.text("#panel summary")) && /"spare" is joined to no part/.test(await b.text("#panel details")));
     check("starting over is not offered, and there is nothing to save", await b.run("document.getElementById('clear').hidden && document.getElementById('save').disabled"));
     await b.shot("6-opened");
@@ -1063,7 +1065,7 @@ const parts = {
     await b.open({ design: "abc", before: flo2({ [URL]: [design({ may_move: false })], ...kept }) });
     check("a design shared to view says why it does not move", /shared with you to view/.test(await b.text("#kept")), await b.text("#kept"));
     const w = await b.where("cmp:bed"); await b.drag(w, [w[0] + 60, w[1] + 60]);
-    check("and it does not move", JSON.stringify(await boxAt("cmp:bed")) === "[500,40]" && (await b.run("asked.length===1 && document.getElementById('arrange').disabled")));
+    check("and it does not move", JSON.stringify(await boxAt("cmp:bed")) === "[500,40]" && (await onlyRead()) && (await b.run("document.getElementById('arrange').disabled")), await requests());
     await b.click(await b.where("cmp:pump")); await b.key("Delete");
     const mid = await b.middle("#canvas"); await sleep(400); await b.click([mid[0], mid[1] + 250], { count: 2 });
     check("nor can its words, boxes and wires be changed", await b.run("page.design.top.boxes.length===6 && page.design.top.wires.length===3 && ['save','palette'].every(i=>document.getElementById(i).hidden)"));
@@ -1116,7 +1118,7 @@ const parts = {
       await b.open({ width: 390, height: 780, scale: 3, phone: true, design: "abc", before: flo2({ [URL]: [design()], ...kept }) });
       const f = await b.where("cmp:bed"); await b.tap(f);
       if (b.fingers) { await b.touch("touchStart", [f]); for (let i = 1; i <= 6; i++) { await b.touch("touchMove", [[f[0] + i * 8, f[1] + i * 8]]); await sleep(20); } await b.touch("touchEnd", []); } await sleep(200);
-      check("on a phone it is looked at, and no box moves", JSON.stringify(await boxAt("cmp:bed")) === "[500,40]" && (await b.run("asked.length")) === 1);
+      check("on a phone it is looked at, and no box moves", JSON.stringify(await boxAt("cmp:bed")) === "[500,40]" && (await onlyRead()), await requests());
       await b.shot("6-phone");
     }
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
@@ -1686,12 +1688,14 @@ const parts = {
     await anew({ before: before(), more: "&in=cmp%3Asys&shape=tank.stl" });
     check("an address opens a shape by itself", await there(15000) && /The shape of tank, bed/.test(await says()), await says());
     check("a kind of file that names no units is not given any", /60 × 40 × 26 in the file's own units/.test(await says()), await says());
+    check("its sides are told apart by the light, though the file leaves empty where they face", (await b.tones("#shape canvas")) >= 3, await b.tones("#shape canvas"));
     check("one piece needs no list of pieces", !/pieces/.test(await says()));
     await b.shot("shape-stl");
     await press("Back to the drawing");
     check("and the way back is the level it was opened from", await b.run("!page.shape && location.search.includes('in=cmp%3Asys') && !location.search.includes('shape') && page.path[0] === 'cmp:sys'"), await b.run("location.search"));
     await box("pump"); await press(`inches.3mf (${Math.round(files["inches.3mf"].length / 1000)} KB)`); await there();
     check("another unit is turned into millimetres", /1524 × 1016 × 660\.4 mm/.test(await says()) && /Base plate.*Post/.test(await says()), await says());
+    check("and its sides are lit alike, however large its numbers", (await b.tones("#shape canvas")) >= 3, await b.tones("#shape canvas")); await b.shot("shape-3mf");
     await b.run("document.querySelector('#trail button').click()"); await sleep(100);
     check("the trail leads out of it", await b.run("!page.shape && !page.path.length && !location.search.includes('shape')"), await b.run("location.search"));
 

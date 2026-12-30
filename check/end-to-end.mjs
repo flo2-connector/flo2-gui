@@ -12,6 +12,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { start, sleep } from "./browser.mjs";
+import { glb } from "./shape-files.mjs";
 
 const { FLO2, DATABASE_URL, REFLOW2_BIN, CORE_BIN, LARGE } = process.env, PAGE = 18790, GATEWAY = 18791;
 const home = mkdtempSync(join(tmpdir(), "flo2-gui-e2e-")), roots = { reflow2: join(home, "reflow2"), core: join(home, "core") };
@@ -136,6 +137,17 @@ try {
       const again = await within(), bare = (l) => plain({ boxes: [...l.boxes].sort((a, c) => (a.id < c.id ? -1 : 1)), wires: [...l.wires].sort((a, c) => (a.id < c.id ? -1 : 1)) });
       check(`${on}: and put back as it was`, bare(again) === bare(full), bare(again) + bare(full));
       await b.shot("8-end-to-end-" + on);
+      /* The shape of a part: its file put into the design, its record made for the part by a chat, and seen and turned on the page. */
+      const put0 = await b.run(`(async () => { const r = await fetch("/api/files/${saved0.id}/urn.glb", { method: "PUT", headers: { authorization: "Bearer " + await window.Clerk.session.getToken(), "content-type": "application/octet-stream" }, body: Uint8Array.from(atob("${glb().toString("base64")}"), (c) => c.charCodeAt(0)) }); return r.status + " " + await r.text(); })()`);
+      await use0("add_artifact", { id: "art:urn-shape", name: "The urn's shape", location: "urn.glb", artifact_type: "model" });
+      await use0("create_edge", { edge_type: "REALIZES", from_type: "Artifact", from_id: "art:urn-shape", to_type: "Component", to_id: "cmp:kettle" });
+      await b.open({ design: saved0.id, fresh: false }); await opened(); await b.into(whole(await b.top()).id); await b.click(await b.where("cmp:kettle"));
+      check(`${on}: the shape a chat put with a part is at its box`, await b.until("/Its shape.*urn\\.glb/.test(document.querySelector('#panel').textContent)"), put0.slice(0, 300) + (await says()));
+      await b.run("[...document.querySelectorAll('#panel button')].find((x) => x.textContent.startsWith('urn.glb'))?.click()");
+      check(`${on}: and opens there, in its true size`, (await b.until("!!window.page.shape", 20000)) && /60 × 40 × 26 mm/.test(await says()), (await says()) + (await b.text("#shape")));
+      await b.shot("9-end-to-end-shape-" + on);
+      await b.button("Back to the drawing"); check(`${on}: and the drawing is as it was`, (await b.until("!window.page.shape")) && bare(await within()) === bare(again), await says());
+
       /* The same design as its records. */
       await use0("add_requirement", { id: "req:hot", name: "The coffee is hot", statement: "At least 80 °C in the cup.", status: "accepted" });
       await use0("create_edge", { edge_type: "SATISFIES", from_type: "Component", from_id: "cmp:kettle", to_type: "Requirement", to_id: "req:hot", properties: { coverage: "partial" } });

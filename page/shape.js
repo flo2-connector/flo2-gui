@@ -33,7 +33,11 @@ function threeMf(buffer) {
   const unit = /<(?:\w+:)?model\b[^>]*?\bunit="(\w+)"/.exec(new TextDecoder().decode(model?.subarray(0, 4000)))?.[1] ?? "millimeter";
   return { object: new ThreeMFLoader().parse(buffer), up: "z", unit: UNITS[unit] ?? 1, pieceOf: (m) => [m.parent, m.parent.name || m.name] };
 }
-const stl = (buffer) => ({ object: new Mesh(new STLLoader().parse(buffer)), up: "z", unit: null, pieceOf: (m) => [m, ""] });
+function stl(buffer) {
+  const geometry = new STLLoader().parse(buffer);
+  geometry.deleteAttribute("normal"); // which way each triangle faces is in the file too, and many programs leave it empty: its corners say it
+  return { object: new Mesh(geometry), up: "z", unit: null, pieceOf: (m) => [m, ""] };
+}
 const READ = { glb, stl, "3mf": threeMf };
 
 /* Where one stands to look, for each way up. */
@@ -68,7 +72,7 @@ export async function showShape(box, buffer, name, label) {
     pieces.get(one).of.push(m);
   }
   scene.add(object, camera, new AmbientLight(0xffffff, 1.1));
-  const lamp = new DirectionalLight(0xffffff, 2.2); lamp.position.set(-0.5, 0.9, 1); camera.add(lamp); // it goes with whoever looks, so no side is dark
+  const lamp = new DirectionalLight(0xffffff, 2.2); lamp.position.set(-0.5, 0.9, 1); camera.add(lamp, lamp.target); // both go with whoever looks: no side is dark, and the light is the same whatever the file's units and wherever its shape stands
 
   const canvas = Object.assign(document.createElement("canvas"), { tabIndex: 0, ariaLabel: label });
   let screen;
