@@ -1,6 +1,6 @@
 /* A shape in three dimensions, to look at and turn. The only file that touches the library that shows it, and it knows nothing of
    designs. The page fetches it, and the library with it, when a person opens the first shape and not before. */
-import { AmbientLight, Box3, DirectionalLight, DoubleSide, EdgesGeometry, GLTFLoader, LineBasicMaterial, LineSegments, Mesh, MeshLambertMaterial, OrbitControls, PerspectiveCamera, Scene, STLLoader, ThreeMFLoader, unzipSync, Vector3, WebGLRenderer } from "./vendor/three-0.188.0.js";
+import { AmbientLight, Box3, BufferAttribute, BufferGeometry, DirectionalLight, DoubleSide, EdgesGeometry, GLTFLoader, Group, LineBasicMaterial, LineSegments, Mesh, MeshLambertMaterial, OrbitControls, PerspectiveCamera, Scene, STLLoader, ThreeMFLoader, unzipSync, Vector3, WebGLRenderer } from "./vendor/three-0.188.0.js";
 
 /* Edges are drawn on shapes up to this many triangles: finding them in a larger one keeps the person waiting. */
 const EDGES_UP_TO = 150000, GREY = 0xb9c4bf;
@@ -39,6 +39,15 @@ function stl(buffer) {
   return { object: new Mesh(geometry), up: "z", unit: null, pieceOf: (m) => [m, ""] };
 }
 const READ = { glb, stl, "3mf": threeMf };
+/* What page/shape-engine.js made of a shape's named steps. */
+function made({ bodies }) {
+  const object = new Group(), names = new Map();
+  for (const { name, at, faces } of bodies) {
+    const geometry = new BufferGeometry(); geometry.setAttribute("position", new BufferAttribute(at, 3)); geometry.setIndex(new BufferAttribute(faces, 1));
+    const mesh = new Mesh(geometry); names.set(mesh, name); object.add(mesh);
+  }
+  return { object, up: "z", unit: 1, coloured: false, pieceOf: (m) => [m, names.get(m)] };
+}
 
 /* Where one stands to look, for each way up. */
 const FROM = { z: { front: [0, -1, 0], side: [1, 0, 0], top: [0, 0, 1], corner: [0.55, -1, 0.6] }, y: { front: [0, 0, 1], side: [1, 0, 0], top: [0, 1, 0], corner: [0.55, 0.6, 1] } };
@@ -52,26 +61,39 @@ export async function showShape(box, buffer, name, label) {
   let read;
   try { read = await READ[/\w+$/.exec(name.toLowerCase())[0]](buffer); }
   catch (e) { console.warn(e); throw e.forThePerson ? e : sorry("This file could not be read as a shape. It may be damaged, or not what its name says."); }
-  const { object, up, unit, pieceOf } = read, z = up === "z";
-  const meshes = []; object.updateMatrixWorld(true); object.traverse((o) => { if (o.isMesh && o.geometry.attributes.position?.count) meshes.push(o); });
-  const whole = new Box3(); for (const m of meshes) whole.expandByObject(m, true);
-  const size = whole.getSize(new Vector3()), round = size.length() / 2;
-  if (!(round > 0 && round < Infinity)) throw sorry("There is no shape in this file.");
+  return show(box, read, label);
+}
+/* The same of a shape the engine made, with `change(bodies)` too: it takes the place of what is shown, seen from where the person stands. */
+export const showMade = (box, bodies, label) => show(box, made(bodies), label);
 
-  const scene = new Scene(), camera = new PerspectiveCamera(32, 1, 1, 10), triangles = meshes.reduce((n, m) => n + (m.geometry.index ?? m.geometry.attributes.position).count / 3, 0);
-  camera.up.set(0, z ? 0 : 1, z ? 1 : 0);
-  const edges = new LineBasicMaterial({ color: 0x1a1c1b, transparent: true, opacity: 0.55 }), pieces = new Map();
-  for (const m of meshes) {
-    const { geometry } = m, was = [m.material].flat()[0];
-    const flat = !geometry.attributes.normal; // a file that says nothing of how light falls on it means its triangles as they are
-    // One plain material for every kind of file: what a file says of shine needs surroundings to be mirrored in, and is black without.
-    m.material = new MeshLambertMaterial({ flatShading: flat, color: unit !== null && was?.color ? was.color : GREY, side: DoubleSide, vertexColors: !!geometry.attributes.color, transparent: was?.opacity < 1, opacity: was?.opacity ?? 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-    if (triangles <= EDGES_UP_TO) m.add(new LineSegments(new EdgesGeometry(geometry, 30), edges));
-    const [one, its] = pieceOf(m);
-    if (!pieces.has(one)) pieces.set(one, { name: its ?? "", of: [] });
-    pieces.get(one).of.push(m);
+function show(box, first, label) {
+  const { up, unit } = first, z = up === "z", scene = new Scene(), camera = new PerspectiveCamera(32, 1, 1, 10), edges = new LineBasicMaterial({ color: 0x1a1c1b, transparent: true, opacity: 0.55 });
+  let object, whole, size, round, pieces, triangles;
+  /* Measured before anything that is shown is touched, so what can't be shown leaves the one before in its place. */
+  function put({ object: next, pieceOf }) {
+    const meshes = [], room = new Box3(); next.updateMatrixWorld(true); next.traverse((o) => { if (o.isMesh && o.geometry.attributes.position?.count) meshes.push(o); });
+    for (const m of meshes) room.expandByObject(m, true);
+    const across = room.getSize(new Vector3()), far = across.length() / 2;
+    if (!(far > 0 && far < Infinity)) throw sorry("There is no shape in this file.");
+    const count = meshes.reduce((n, m) => n + (m.geometry.index ?? m.geometry.attributes.position).count / 3, 0), named = new Map(), hidden = pieces?.map((p) => p.of.every((m) => !m.visible));
+    for (const m of meshes) {
+      const { geometry } = m, was = [m.material].flat()[0];
+      const flat = !geometry.attributes.normal; // a file that says nothing of how light falls on it means its triangles as they are
+      // One plain material for every kind of file: what a file says of shine needs surroundings to be mirrored in, and is black without.
+      m.material = new MeshLambertMaterial({ flatShading: flat, color: unit !== null && first.coloured !== false && was?.color ? was.color : GREY, side: DoubleSide, vertexColors: !!geometry.attributes.color, transparent: was?.opacity < 1, opacity: was?.opacity ?? 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+      if (count <= EDGES_UP_TO) m.add(new LineSegments(new EdgesGeometry(geometry, 30), edges));
+      const [one, its] = pieceOf(m);
+      if (!named.has(one)) named.set(one, { name: its ?? "", of: [] });
+      named.get(one).of.push(m);
+    }
+    if (object) { scene.remove(object); clear(object); }
+    scene.add(next); object = next; whole = room; size = across; round = far; pieces = [...named.values()]; triangles = count;
+    if (hidden?.length === pieces.length) pieces.forEach((p, i) => { if (hidden[i]) for (const m of p.of) m.visible = false; });
   }
-  scene.add(object, camera, new AmbientLight(0xffffff, 1.1));
+  const clear = (it) => it.traverse((o) => { o.geometry?.dispose(); if (o.material !== edges) [o.material].flat().forEach((m) => m?.dispose()); });
+  put(first);
+  camera.up.set(0, z ? 0 : 1, z ? 1 : 0);
+  scene.add(camera, new AmbientLight(0xffffff, 1.1));
   const lamp = new DirectionalLight(0xffffff, 2.2); lamp.position.set(-0.5, 0.9, 1); camera.add(lamp, lamp.target); // both go with whoever looks: no side is dark, and the light is the same whatever the file's units and wherever its shape stands
 
   const canvas = Object.assign(document.createElement("canvas"), { tabIndex: 0, ariaLabel: label });
@@ -79,7 +101,8 @@ export async function showShape(box, buffer, name, label) {
   try { screen = new WebGLRenderer({ canvas, antialias: true, alpha: true }); }
   catch { throw sorry("This browser can't show shapes here: its 3D drawing (WebGL) is turned off or missing."); }
   box.replaceChildren(canvas);
-  const by = new OrbitControls(camera, canvas); by.enableDamping = false; by.minDistance = round / 50; by.maxDistance = round * 12;
+  const by = new OrbitControls(camera, canvas); by.enableDamping = false;
+  const reach = () => { by.minDistance = round / 50; by.maxDistance = round * 12; }; reach();
 
   /* Drawn when something has changed, and otherwise not at all, so an open shape costs a laptop nothing. */
   let waits = 0;
@@ -100,10 +123,11 @@ export async function showShape(box, buffer, name, label) {
   const room = new ResizeObserver(fit); room.observe(box);
   fit(); look("corner");
 
-  const seen = new Map(), named = [...pieces.values()].map(({ name: n, of }) => { const nth = (seen.get(n) ?? 0) + 1; seen.set(n, nth); return { name: n && nth > 1 ? `${n} (${nth})` : n, show(yes) { for (const m of of) m.visible = yes; draw(); } }; });
+  const asPieces = () => { const seen = new Map(); return pieces.map(({ name: n }, i) => { const nth = (seen.get(n) ?? 0) + 1; seen.set(n, nth); return { name: n && nth > 1 ? `${n} (${nth})` : n, show(yes) { for (const m of pieces[i]?.of ?? []) m.visible = yes; draw(); } }; }); };
   return {
-    pieces: named, size: z ? [size.x, size.y, size.z] : [size.x, size.z, size.y], unit, look, triangles,
+    get pieces() { return asPieces(); }, get size() { return z ? [size.x, size.y, size.z] : [size.x, size.z, size.y]; }, get triangles() { return triangles; }, unit, look,
+    change(bodies) { put(made(bodies)); reach(); draw(); },
     facing: () => [by.getAzimuthalAngle(), Math.PI / 2 - by.getPolarAngle()].map((a) => Math.round((a * 180) / Math.PI)), away: () => by.getDistance(),
-    close() { cancelAnimationFrame(waits); room.disconnect(); by.dispose(); object.traverse((o) => { o.geometry?.dispose(); [o.material].flat().forEach((m) => m?.dispose()); }); screen.dispose(); canvas.remove(); },
+    close() { cancelAnimationFrame(waits); room.disconnect(); by.dispose(); clear(object); edges.dispose(); screen.dispose(); canvas.remove(); },
   };
 }

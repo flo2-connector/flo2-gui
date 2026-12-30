@@ -3,7 +3,7 @@ import { createDrawing } from "./drawing.js";
 import { KINDS, ABOUT, FLOWS, UNSAID, MOST, newId, kindsAt, systemOf, oneWhole, newDrawing, asAnother, isUntouched, newBox, newWire, inDesign, newFunction, nameOf as named, wireName, whyNotJoin, mayOffer } from "./designs.js";
 import { changesBetween, howMany, putOnto, renamed, takeOut, setText, textIn, holdersOf, isIn, inWords, rootOf, wayOf } from "./changes.js";
 import { inBrowser, draftOf } from "./keep-in-browser.js";
-import { saveToFlo2, pressedBeforeSignIn, designInFlo2, shapesInFlo2, fileInFlo2, whoIsIt } from "./flo2.js";
+import { saveToFlo2, pressedBeforeSignIn, designInFlo2, recordsInFlo2, shapesInFlo2, fileInFlo2, whoIsIt } from "./flo2.js";
 import { needsOf } from "./needs.js";
 import { $, el, button, list, say, toSay, trouble, viewOnly, asked, addressOf, openOther, wayHere, wayOnFrom, goTo, linkTo, pathTo, showTrail, showViews, choose } from "./common.js";
 
@@ -430,9 +430,18 @@ async function openShape(file, { step: further = true } = {}) {
   $("shape").replaceChildren(said);
   $("panel").replaceChildren(...shapePanel(file, s));
   try {
-    const [{ showShape }, bytes] = await Promise.all([import("./shape.js"), fileInFlo2(wanted, file, stop.signal)]);
+    const label = `The shape in ${file}. Arrow keys turn it, + and - bring it closer and further away.`, steps = /\.steps\.json$/i.test(file), bringIt = () => fileInFlo2(wanted, file, stop.signal);
+    const [{ showShape, openNumbers }, bytes] = await Promise.all([import(steps ? "./numbers.js" : "./shape.js"), bringIt()]);
     if (shown !== mine) return;
-    const view = await showShape($("shape"), bytes, file, `The shape in ${file}. Arrow keys turn it, + and - bring it closer and further away.`);
+    if (steps) {
+      const numbers = await openNumbers({ box: $("shape"), file, bytes, label, may: !!design.opened?.mayChange, enter: (body) => recordsInFlo2(wanted).enter("numbers", { visit, ...body }), again: bringIt, changed: () => { if (shown === mine) $("panel").replaceChildren(...shapePanel(file, s, mine.view, mine.numbers)); } });
+      if (shown !== mine) { numbers.close(); return; }
+      mine.numbers = numbers; Object.defineProperty(mine, "view", { get: () => numbers.view });
+      if (numbers.unknown) $("shape").replaceChildren(el("p", { textContent: "This page can't draw this shape yet. Its numbers are beside it." }));
+      $("panel").replaceChildren(...shapePanel(file, s, numbers.view, numbers));
+      return;
+    }
+    const view = await showShape($("shape"), bytes, file, label);
     if (shown !== mine) { view.close(); return; }
     mine.view = view;
     $("panel").replaceChildren(...shapePanel(file, s, view));
@@ -446,7 +455,7 @@ async function openShape(file, { step: further = true } = {}) {
 }
 function closeShape() {
   if (!shown) return;
-  shown.stop.abort(); shown.view?.close(); shown = null;
+  shown.stop.abort(); (shown.numbers ?? shown.view)?.close(); shown = null;
   $("shape").hidden = true; $("shape").replaceChildren();
 }
 /* The drawing as it was left, with the same box picked. */
@@ -458,7 +467,7 @@ function sizeWords(size, unit) {
   const mm = size.map((n) => n * (unit ?? 1)), metres = unit !== null && Math.max(...mm) >= 2000, round = (n) => String(Number(n.toPrecision(4)));
   return `${mm.map((n) => round(metres ? n / 1000 : n)).join(" × ")}${unit === null ? "" : metres ? " m" : " mm"}`;
 }
-function shapePanel(file, s, view) {
+function shapePanel(file, s, view, numbers) {
   const whose = s?.boxes.map((x) => x.name).join(", ");
   const from = (words, side) => button(words, () => view.look(side));
   const ticks = view && view.pieces.length > 1 ? view.pieces.map((p, i) => [p, el("input", { type: "checkbox", checked: true, onchange: (e) => p.show(e.target.checked) }), p.name || `Piece ${i + 1}`]) : [];
@@ -466,8 +475,9 @@ function shapePanel(file, s, view) {
   return [
     el("h2", { textContent: file }),
     whose ? el("p", { textContent: `The shape of ${whose}` }) : null,
+    numbers ? numbers.told() : null,
     view ? [
-      el("p", {}, "Width, depth and height: ", el("strong", { textContent: sizeWords(view.size, view.unit) }), view.unit === null ? el("span", { className: "quiet", textContent: " in the file's own units, which this kind of file does not name. Millimetres are usual." }) : null),
+      numbers ? null : el("p", {}, "Width, depth and height: ", el("strong", { textContent: sizeWords(view.size, view.unit) }), view.unit === null ? el("span", { className: "quiet", textContent: " in the file's own units, which this kind of file does not name. Millimetres are usual." }) : null),
       el("div", { className: "actions" }, from("Front", "front"), from("Side", "side"), from("Top", "top"), from("From a corner", "corner")),
       ticks.length ? [el("h3", { textContent: `Its ${ticks.length} pieces` }), el("div", { className: "ticks" }, ticks.map(([, tick, name]) => el("label", {}, tick, name))), el("div", { className: "actions" }, button("Show all", () => all(true)), button("Hide all", () => all(false)))] : null,
       el("p", { className: "quiet", textContent: viewOnly ? "Drag to turn it. Pinch to come closer, and move it with two fingers." : "Drag to turn it, scroll to come closer, and drag with the right button to move it. The arrow keys turn it too." }),

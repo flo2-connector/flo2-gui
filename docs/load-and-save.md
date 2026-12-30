@@ -63,7 +63,7 @@ moving a box is no change to the design.
 
 ## The shapes of its parts
 
-A shape is a file of the design that can be seen and turned: a `.glb`, `.stl` or `.3mf`. The page asks for them once the drawing is there. A box
+A shape is a file of the design that can be seen and turned: a `.glb`, `.stl`, `.3mf` or `.steps.json`. The page asks for them once the drawing is there. A box
 lists its own, the top lists all, and one that is opened stands in the drawing's place, under `&shape=<file name>` in the address.
 
     GET /api/design-records/<id>/shapes     200 { shapes: [{ file, bytes, modified, boxes: [{ id, name }] }] }
@@ -74,6 +74,26 @@ lists its own, the top lists all, and one that is opened stands in the drawing's
 - A flo2 that does not know the first address yet answers 404, and the page shows no shapes.
 - `page/shape.js` reads the file and shows it, and knows nothing of designs. It is fetched, with the library in `page/vendor/`, when the first
   shape is opened. Its pieces have the names the file gives them. A `.glb` counts in metres, a `.3mf` says its units, an `.stl` says none.
+
+## A shape's named numbers
+
+A `.steps.json` keeps a shape as named steps with named numbers, in SolidCraft's text format (`solidcraft/107`). A chat writes the first one. The
+page works the shape out, lists its numbers, and a person types another: the shape follows, and is saved with a reason.
+
+    POST /api/design-records/<id>/numbers
+      { visit, save, file, saw, why, numbers: [{ name, was, now }] }
+        200 { said }            the number is changed in the file, and the design says from what to what, why, and by whom
+        409 { error, clash }    the file is not the version `saw` (a sha256) any more, and nothing is written
+
+- **flo2 changes the number, in the file's own text, and nothing else in it.** The page never sends a file. After a save, or when somebody else
+  changed it meanwhile, the page reads the file again; what was typed stays until it is saved.
+- **`now` is a plain size with its unit**, `"72.5 mm"`. A number worked out from others is told and can't be typed over.
+- **A reason is asked for, and no calculation.** The next chat is told that no calculation holds the new number, and which hold the old one.
+- **A file with a step the page has not learned is told of and not changed here.** `page/steps.js` knows boxes and cylinders, and a loft
+  between two outlines of the same form (a wing), joined and cut. It counts a step as known only when every word of it is.
+- `page/shape-engine.js` works the shape out, in a worker, with the library in `page/vendor/` that joins and cuts (Manifold, WebAssembly). It is
+  fetched when the first such file is opened. The page's rules do not let that library run, so flo2.io serves this one file with rules of its own
+  (flo2's `ops/Caddyfile`), and `serve.py` does the same here.
 
 ## A design's records
 

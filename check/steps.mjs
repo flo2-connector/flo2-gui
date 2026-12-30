@@ -2,7 +2,7 @@
 // The two files were written by SolidCraft 0.77.0 from numbers of ours: a bracket (a plate with a hole) and a glider's half wing (a loft).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readSteps, typedNumber, workOut } from "../page/steps.js";
+import { around, readSteps, typedNumber, workOut } from "../page/steps.js";
 
 const text = (name) => readFileSync(new URL(`files/steps/${name}.steps.json`, import.meta.url), "utf8");
 const bracket = (change) => { const file = JSON.parse(text("bracket")); change?.(file); return JSON.stringify(file); };
@@ -18,11 +18,31 @@ check("its steps come to their sizes, and follow another number", () => {
   assert.deepEqual(stepsWith({ width: 80, hole: 6 }).map((s) => s.sizes), [{ length: 80, width: 20, height: 6 }, { radius: 3, height: 6 }]);
   assert.equal(stepsWith()[0].sizes.length, 60, "asking with another number changes nothing of the file's own");
 });
-check("a wing's numbers are read, and its steps are named as not known here", () => {
-  const { numbers, unknown } = readSteps(text("wing"));
+/* The room between two rings, where the wall between them is straight. */
+const between = ([a, b]) => {
+  const mid = a.flat.map(([x, y], i) => [(x + b.flat[i][0]) / 2, (y + b.flat[i][1]) / 2]), far = Math.hypot(...a.at[0].map((_, k) => (k === 1 ? b.at[0][k] - a.at[0][k] : 0)));
+  return Math.abs((far * (around(a.flat) + 4 * around(mid) + around(b.flat))) / 12);
+};
+const wing = (change) => { const file = JSON.parse(text("wing")); change?.(file); return JSON.stringify(file); };
+check("a wing between two outlines has the volume SolidCraft gives it, at two sizes", () => {
+  const { numbers, unknown, stepsWith } = readSteps(text("wing")); assert.deepEqual(unknown, []);
   assert.deepEqual(numbers.map((x) => [x.name, x.value]), [["span", 1200], ["root_width", 180], ["tip_width", 110], ["sweep", 60]]);
-  assert.deepEqual(unknown.map((x) => x.name), ["Root", "Tip", "Half wing"]);
+  for (const [values, exact] of [[{}, 1060309.82], [{ span: 1500, tip_width: 90 }, 1168731.86]]) {
+    const steps = stepsWith(values); assert.deepEqual(steps.map((s) => [s.name, s.type, s.does, s.rings.length]), [["Half wing", "loft", "new_body", 2]]);
+    assert.equal(steps[0].rings[0].at.length, steps[0].rings[1].at.length);
+    const off = between(steps[0].rings) / exact - 1; assert.ok(Math.abs(off) < 1e-4, `${off}`);
+  }
 });
+check("a loft that goes over anything not known here is told, not guessed at", () => {
+  for (const [change, why] of [[(f) => { f.features[2].twist = 5; }, /says more/], [(f) => { f.features[2].sections.push({ sketch: 1, profiles: { type: "all" } }); }, /two outlines/], [(f) => { f.features[2].sections[1].sketch = 9; }, /can't find/],
+    [(f) => { f.features[1].sketch.constraints.push({ type: "equal" }); }, /held together/], [(f) => { f.features[0].sketch.curves[0].type = "arc"; }, /curves/], [(f) => { f.features[0].sketch.curves[2].construction = true; }, /different kinds/], [(f) => { f.features[1].plane.angle = 3; }, /stands somewhere/]]) {
+    const { unknown } = readSteps(wing(change)); assert.equal(unknown.length, 1); assert.match(unknown[0].why, why);
+  }
+  assert.throws(() => readSteps(wing((f) => { for (const i of [0, 1]) f.features[i].sketch.curves[2].construction = true; })).stepsWith(), says(/outline is not closed/));
+  assert.throws(() => readSteps(wing((f) => { f.features[1].sketch.points[4].exprs.x = "sweep + tip_width * 0.5"; })).stepsWith(), says(/different forms/));
+  assert.throws(() => readSteps(text("wing")).stepsWith({ tip_width: 0 }), says(/fall together/));
+});
+check("an outline no step uses is no trouble", () => assert.deepEqual(readSteps(bracket((f) => { f.features.push({ id: 9, type: "sketch", name: "Notes" }); })).unknown, []));
 check("a number worked out from others is told apart, and follows them", () => {
   const { numbers, stepsWith } = readSteps(bracket((f) => { f.params[1].expr = "width / 12"; }));
   assert.deepEqual([numbers[1].typed, numbers[1].value], [false, 5]); assert.equal(stepsWith({ width: 120 })[1].sizes.radius, 5);
