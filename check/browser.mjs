@@ -12,7 +12,7 @@ const HELD = [[2, "Control"], [8, "Shift"]];
 
 export async function start(port, gateway, who) {
   const server = spawn("python3", [join(here, "..", "serve.py"), String(port), ...(gateway ? [gateway] : []), ...(who ? [who] : [])]);
-  const browser = await playwright[BROWSER].launch();
+  const browser = await playwright[BROWSER].launch({ headless: !process.env.ON_A_SCREEN });
   let context, page;
   /* phones: whether it can pass for a phone; Playwright's Firefox can't. fingers: whether swipes and pinches can be made in it, and
      characters built up from several keys; Playwright itself only taps and types, and Chromium takes the rest. */

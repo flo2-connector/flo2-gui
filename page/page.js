@@ -5,7 +5,7 @@ import { changesBetween, howMany, putOnto, renamed, takeOut, setText, textIn, ho
 import { inBrowser, draftOf } from "./keep-in-browser.js";
 import { saveToFlo2, pressedBeforeSignIn, designInFlo2, shapesInFlo2, fileInFlo2, whoIsIt } from "./flo2.js";
 import { needsOf } from "./needs.js";
-import { $, el, button, list, say, toSay, trouble, viewOnly, asked, addressOf, isHere, openOther, wayHere, wayOnFrom, goTo, linkTo, pathTo, showTrail, showViews, choose } from "./common.js";
+import { $, el, button, list, say, toSay, trouble, viewOnly, asked, addressOf, openOther, wayHere, wayOnFrom, goTo, linkTo, pathTo, showTrail, showViews, choose } from "./common.js";
 
 /* What the page is on: the drawing in this browser, or the design in flo2 its address names. */
 const wanted = asked.get("design");
@@ -204,7 +204,7 @@ function go(how) {
   path = path.slice(0, path.findIndex((id) => { const b = l.boxes.find((x) => x.id === id); l = b && b.inside; return !l; }) >>> 0);
   drawing.allow({ change: !locked(), move: !locked() });
   $("message").textContent = "";
-  if (wanted && design.opened && !isHere(here()) && !isHere(addressOf({ design: wanted, in: path.at(-1), shape: shapeAsked() ?? undefined })) && asked.has("in")) { asked.delete("in"); history.replaceState(history.state, "", addressOf({ design: wanted })); } // no longer where it says
+  if (wanted && design.opened && asked.has("in") && asked.get("in") !== path.at(-1)) { asked.delete("in"); history.replaceState(history.state, "", addressOf({ design: wanted })); } // no longer where it says
   views(); if (listing) needs.show(how);
   trail(); about(); palette(); buttons(); panel(null);
   if (whyNot() || listing) tellKept();
@@ -416,13 +416,15 @@ function everyShape() {
 /* Into the panel that is there, touching nothing else of it: someone may be typing in it. */
 function tellShapes() { for (const at of $("panel").querySelectorAll(".shapes")) at.replaceChildren(...(at.box ? shapesOf(at.box) : everyShape()).flat()); }
 
+const shapeFirst = asked.get("shape"); // in the address this page was opened with
 const shapeAsked = () => new URLSearchParams(location.search).get("shape");
 /* `step` is a step of the browser's own, so its Back closes the shape; not when the address already names it. */
 async function openShape(file, { step: further = true } = {}) {
   step(); closeShape();
   const stop = new AbortController(), mine = shown = { file, stop }, s = shapes.find((x) => x.file === file), picked = drawing.picked;
   mine.back = picked;
-  if (further) history.pushState({ ...history.state, shape: true }, "", addressOf({ design: wanted, in: path.at(-1), shape: file }));
+  const at = addressOf({ design: wanted, in: path.at(-1), shape: file });
+  if (further) history.pushState({ ...history.state, shape: true }, "", at); else if (shapeAsked() !== file) history.replaceState(history.state, "", at);
   $("shape").hidden = false; trail();
   const said = el("p", { role: "status", textContent: `Opening ${file}${s ? ` (${largeness(s.bytes)})` : ""}…` });
   $("shape").replaceChildren(said);
@@ -658,8 +660,7 @@ if (left && asked.has("record")) { // picked in the other view
   history.replaceState(history.state, "", here());
 }
 if (wanted && left) {
-  const file = shapeAsked();
-  shapesInFlo2(wanted).then((them) => { shapes = them; }, (e) => { noShapes = e.message; }).then(() => { if (shown) return; tellShapes(); if (file) openShape(file, { step: false }); });
+  shapesInFlo2(wanted).then((them) => { shapes = them; }, (e) => { noShapes = e.message; }).then(() => { if (shown) return; tellShapes(); if (shapeFirst) openShape(shapeFirst, { step: false }); });
 }
 if (wanted) { if (left) document.title = `${design.opened.name} · flo2`; else $("panel").replaceChildren(el("h2", { textContent: "Not opened" }), ...trouble(failed)); }
 else if (left) tellKept();

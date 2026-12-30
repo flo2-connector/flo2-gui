@@ -59,9 +59,9 @@ export async function showShape(box, buffer, name, label) {
   const edges = new LineBasicMaterial({ color: 0x1a1c1b, transparent: true, opacity: 0.55 }), pieces = new Map();
   for (const m of meshes) {
     const { geometry } = m, was = [m.material].flat()[0];
-    if (!geometry.attributes.normal) geometry.computeVertexNormals();
+    const flat = !geometry.attributes.normal; // a file that says nothing of how light falls on it means its triangles as they are
     // One plain material for every kind of file: what a file says of shine needs surroundings to be mirrored in, and is black without.
-    m.material = new MeshLambertMaterial({ color: unit !== null && was?.color ? was.color : GREY, side: DoubleSide, vertexColors: !!geometry.attributes.color, transparent: was?.opacity < 1, opacity: was?.opacity ?? 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+    m.material = new MeshLambertMaterial({ flatShading: flat, color: unit !== null && was?.color ? was.color : GREY, side: DoubleSide, vertexColors: !!geometry.attributes.color, transparent: was?.opacity < 1, opacity: was?.opacity ?? 1, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
     if (triangles <= EDGES_UP_TO) m.add(new LineSegments(new EdgesGeometry(geometry, 30), edges));
     const [one, its] = pieceOf(m);
     if (!pieces.has(one)) pieces.set(one, { name: its ?? "", of: [] });
