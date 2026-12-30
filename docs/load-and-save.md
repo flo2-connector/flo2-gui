@@ -186,6 +186,21 @@ file's `content_hash`, as flo2-core's `upstream_status` has it. What a design ow
 `exported_file` of its page are shown as they are, with the day and the version that counted. A count that is null, or of a design that page did not read, is a
 question mark, never nought. A page with no `standing`, or of none of the designs whose exports are there, takes their place.
 
+On what waits a person gives their word there, one thing at a time, and `page/word.js` makes a list of it that they copy or save for their agent:
+nothing is written by the page. For each thing it holds the design, the id, what the record said, the person's own words, and flo2-core's calls:
+
+| Word | Question | Decision | Requirement |
+|---|---|---|---|
+| their answer | `answer_question` | | |
+| accept | | `set_decision_status`, `accepted` | `set_requirement_status`, `accepted` |
+| set aside | | `deferred` | `deferred` |
+| refuse | | `rejected` | `dropped` |
+
+Their words go into `answer`, or `chose`; a requirement's call has no place for them, so `replace_text` puts them after its `statement`. `approver` and
+`answered_by` are the id of the one person of that name (`kind` `person`) in that design; where there is none, or more than one, the list says so
+in the place of an id. A list neither copied nor saved is asked about before the page is left. When newer exports are picked, a thing that no longer waits, or
+whose words are others, leaves the list, and that is said.
+
 ## Changing a design in flo2
 
 What a person changes stays in this browser until they press "Save changes". The page holds the design as flo2 has it and as the person has

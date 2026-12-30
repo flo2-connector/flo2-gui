@@ -34,7 +34,7 @@ const text = (x) => (typeof x === "string" ? x.trim() : "");
 
 function waitsIn(exported) {
   const { live } = recordsOf(exported), called = new Map(exported.nodes.filter((n) => n.node_type === "Contributor").map((n) => [n.node_id, text(n.properties.name) || n.node_id]));
-  const putTo = new Map(exported.edges.filter((e) => e.edge_type === "AUTHORED_BY" && e.properties?.role === "approver").map((e) => [e.from_id, e.to_id]));
+  const putTo = new Map(exported.edges.filter((e) => e.edge_type === "AUTHORED_BY" && e.properties?.roles?.includes("approver")).map((e) => [e.from_id, e.to_id]));
   const item = (n, name, words, on) => ({ id: n.node_id, name: text(name) || n.node_id, words: text(words), on: on ? called.get(on) ?? on : null });
   const proposed = (type) => live(type).filter((n) => n.properties.status === "proposed");
   const decision = (n) => item(n, n.properties.name, n.properties.decision, putTo.get(n.node_id));
