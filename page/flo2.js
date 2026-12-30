@@ -98,6 +98,21 @@ export function recordsInFlo2(design) {
   };
 }
 
+/* The shapes a design holds: [{ file, bytes, modified, boxes: [{ id, name }] }]; none from a flo2 that does not tell them yet. */
+export async function shapesInFlo2(design) {
+  const { status, said } = await ask(`/api/design-records/${encodeURIComponent(design)}/shapes`);
+  if (status === 200) return said.shapes ?? [];
+  if (status === 404) return [];
+  throw new Error("Whether its parts have shapes could not be read just now. Open the design again in a minute.");
+}
+/* What is in one of its files. `until`: a signal that says nobody waits for it any more. */
+export async function fileInFlo2(design, name, until) {
+  const { link } = await told(`/api/files/${encodeURIComponent(design)}/${encodeURIComponent(name)}/link`);
+  const answer = await fetch(new URL(link).pathname, { signal: AbortSignal.any([until, AbortSignal.timeout(LONGEST_FILE)]) }).catch(() => null); // at this same address, wherever the link says flo2 is
+  if (!answer?.ok) throw new Error("The file did not get through. Check your connection, then open it again.");
+  return answer.arrayBuffer();
+}
+
 /* Who is signed in, so that what one person left in this browser is not shown to another. */
 export const whoIsIt = () => window.Clerk?.user?.id ?? "";
 

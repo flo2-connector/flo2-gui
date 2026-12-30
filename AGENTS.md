@@ -22,6 +22,8 @@ story's parts on the same page later, so nothing about designs goes in the drawi
   at how a story is told, only to look at, with its words and rules in `stories.js` and the made-up story it shows in `made-up-story.js`.
   The fifth, `alone.js` (`?files`), works without flo2: a person hands it the exported files of a hub, and looks. `exports.js` reads them by
   flo2-core's own rules, which the check `files` holds it to; `tiers.js` makes the drawing, `standing.js` the list of how every design stands; `one-file.py` puts it all in one HTML file.
+  `shape.js` shows a part's shape and turns it; it is the only file that touches the library for that, which `shape-library/build.sh` makes, and is
+  fetched only when a shape is opened.
   `common.js` holds what they share, the trail among it, and `elements.js` what `alone.js` shares too. `drawing.js` is the only file that touches the library that draws, and knows
   nothing of designs. `designs.js` holds the names and rules of designs, and `needs.js` the list of requirements a new one can start with. `keep-in-browser.js` is the first place a drawing is
   opened from and saved to; `docs/load-and-save.md` says what any such place must do. `changes.js` tells what

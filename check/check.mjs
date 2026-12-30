@@ -3,6 +3,7 @@ import { start, sleep, BROWSER } from "./browser.mjs";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { glb, packed, pictured, stl, threeMf } from "./shape-files.mjs";
 
 const wire = (id, from, to, more = {}) => ({ id, from, to, name: "", text: "", flow: "forward", offers: "from", ...more });
 const box = (id, x, y, more = {}) => ({ id, kind: "part", name: id, text: "", x, y, inside: { boxes: [], wires: [] }, ...more });
@@ -1607,6 +1608,119 @@ const parts = {
       check("and the list comes back", await b.run("getComputedStyle(document.getElementById('records')).display!=='none'"));
     }
     check("it asked nothing of the network", b.requests.every((r) => /^(file|data|blob):/.test(r)), b.requests.join());
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+
+  /* The shape of a part: found at its box, opened, turned and left again. */
+  async shapes(b, check) {
+    const { first } = editing(b);
+    const files = { "pump.glb": glb(), "pictured.glb": pictured(), "tank.stl": stl(), "inches.3mf": threeMf("inch"), "nobodys.glb": glb(), "packed.glb": packed(), "damaged.stl": Buffer.from("this is no shape at all, whatever its name says"), "lost.glb": null, "slow.glb": glb() };
+    const whose = { "pump.glb": ["pump"], "tank.stl": ["tank", "bed"], "inches.3mf": ["pump"] };
+    const shapes = Object.entries(files).map(([file, bytes]) => ({ file, bytes: bytes?.length ?? 2.5e6, modified: "2026-12-29T00:00:00.000Z", boxes: (whose[file] ?? []).map((name) => ({ id: "cmp:" + name, name })) }));
+    /* flo2's answers about shapes, and the files themselves, before the design's own. */
+    function holding(shapes, files, told) {
+      const others = window.fetch, is = (status, body) => ({ status, ok: status < 300, json: async () => body });
+      window.fetch = async (url, o = {}) => {
+        if (/^\/api\/design-records\/abc\/shapes$/.test(url)) return told ? is(...told) : is(200, { shapes });
+        const link = /^\/api\/files\/abc\/([^/]+)\/link$/.exec(url), file = /^\/api\/file\/(.+)$/.exec(url);
+        if (link) return is(200, { link: "https://flo2.example/api/file/" + link[1] });
+        if (!file) return others(url, o);
+        const name = decodeURIComponent(file[1]);
+        if (name === "slow.glb") await new Promise((go, stop) => { window.arrive = go; o.signal.addEventListener("abort", () => { window.givenUp = true; stop(new DOMException("over", "AbortError")); }); });
+        return files[name] ? { ...is(200), arrayBuffer: async () => Uint8Array.from(atob(files[name]), (c) => c.charCodeAt(0)).buffer } : is(404, { error: "This file is not available." });
+      };
+    }
+    const before = (told) => `(${flo2Itself})(${plain(first())});(${holding})(${plain(shapes)}, ${plain(Object.fromEntries(Object.entries(files).map(([n, f]) => [n, f?.toString("base64")])))}, ${told ?? "undefined"})`;
+    const open = (more) => b.open({ design: "abc", before: before(), ...more }), says = () => b.text("#panel"), there = (within) => b.until("!!page.shape", within);
+    const box = async (name) => b.click(await b.where("cmp:" + name));
+    const middle = () => b.middle("#shape canvas"), facing = () => b.run("page.shape.facing()"), away = () => b.run("page.shape.away()"), light = () => b.lightness("#shape canvas");
+    const fetched = (what) => b.requests.some((r) => r.includes(what)), press = (words) => b.button(words);
+
+    await open();
+    check("the design lists its shapes, each with its parts", await b.until("/Shapes/.test(document.querySelector('#panel').textContent)") && /tank\.stl \(2 KB\)tank, bed/.test(await says()), await says());
+    check("a shape no part has is told apart, with what to do about it", /Shapes of no box.*nobodys\.glb.*A chat can/.test(await says()), await says());
+    await b.into("cmp:sys"); await box("bed");
+    check("a box says which shape is its own", /Its shapetank\.stl/.test(await says()) && !/pump\.glb/.test(await says()), await says());
+    await box("pump");
+    check("and all of them when it has more", /Its shapespump\.glb.*inches\.3mf/.test(await says()), await says());
+    check("nothing that shows shapes is fetched before one is opened", !fetched("three-") && !fetched("shape.js"));
+
+    await press(`pump.glb (${Math.round(files["pump.glb"].length / 1000)} KB)`);
+    check("a press opens it in the drawing's place", await there(15000) && await b.run("document.querySelector('#stage').checkVisibility() === false && document.querySelector('#shape canvas').clientHeight > 300"), await says());
+    if (!(await b.run("!!page.shape"))) return; // no 3D here at all: said above, and the rest would only say it again
+    check("its size is told in millimetres", /60 × 40 × 26 mm/.test(await says()), await says());
+    check("each piece has its name, and one without a name its number", plain(await b.run("[...document.querySelectorAll('#panel .ticks label')].map((l)=>l.textContent)")) === plain(["Base plate", "Post", "Piece 3"]), await says());
+    check("the trail and the address say where one is", /pump\.glb$/.test(await b.text("#trail")) && await b.run("location.search.includes('shape=pump.glb') && location.search.includes('in=cmp%3Asys')"), await b.run("location.search"));
+    check("what would change the drawing is out of the way", await b.run("['undo','redo','save','arrange','palette'].every((id)=>!document.getElementById(id).checkVisibility())"));
+    await b.shot("shape-opened");
+    const seen = await light(), [x, y] = await middle(), was = await facing();
+    await b.drag([x, y], [x + 160, y + 40]);
+    const turned = await facing();
+    check("dragging turns it", Math.abs(turned[0] - was[0]) > 20 && turned[1] > was[1] + 5, plain([was, turned]));
+    await b.key("ArrowRight"); await b.key("ArrowRight");
+    check("the arrow keys turn it too", Math.abs(((await facing())[0] - turned[0] + 540) % 360 - 180) === 30, plain([turned, await facing()]));
+    const far = await away(); await b.wheel([x, y], -300);
+    check("scrolling comes closer", (await away()) < far * 0.95, plain([far, await away()]));
+    await b.wheel([x, y], 300);
+    const looks = {}; for (const w of ["Front", "Side", "Top", "From a corner"]) { await press(w); looks[w] = await facing(); }
+    check("it can be looked at from the front, the side and the top", plain(looks.Front) === "[0,0]" && plain(looks.Side) === "[90,0]" && looks.Top[1] === 90 && plain(looks["From a corner"]) === plain(was), plain(looks));
+    await sleep(100); const all = await light();
+    await b.press("#panel .ticks label:nth-child(1) input"); const less = await light();
+    await press("Hide all"); const none = await light();
+    check("a piece can be hidden, and all of them", less < all - 1 && none < less - 1, plain([seen, all, less, none]));
+    await press("Show all"); check("and shown again", Math.abs((await light()) - all) <= 1 && await b.run("[...document.querySelectorAll('#panel .ticks input')].every((i)=>i.checked)"));
+
+    await b.stepBack();
+    check("the browser's Back leads to the drawing, with the same box picked", await b.run("!page.shape && document.querySelector('#stage').checkVisibility() && !location.search.includes('shape')") && /Its shapes/.test(await says()) && plain(await b.run("page.drawing.picked")) === '{"boxes":["cmp:pump"]}', await says());
+    await b.press("#panel input"); await b.type("X"); const typed = await b.value("#panel input");
+    await b.run("history.forward()");
+    check("and its Forward to the shape again", await there());
+    await b.key("z", 2); await press("Back to the drawing"); await sleep(150);
+    check("what was typed is still there, and undo waits for the drawing", (await b.value("#panel input")) === typed && /1 change not saved/.test(await b.text("#kept")), await b.text("#kept"));
+    check("no canvas is left behind", await b.run("!document.querySelector('#shape canvas') && document.querySelector('#shape').hidden"));
+
+    await b.open({ design: "abc", before: before(), more: "&in=cmp%3Asys&shape=tank.stl" });
+    check("an address opens a shape by itself", await there(15000) && /The shape of tank, bed/.test(await says()), await says());
+    check("a kind of file that names no units is not given any", /60 × 40 × 26 in the file's own units/.test(await says()), await says());
+    check("one piece needs no list of pieces", !/pieces/.test(await says()));
+    await b.shot("shape-stl");
+    await press("Back to the drawing");
+    check("and the way back is the level it was opened from", await b.run("!page.shape && location.search.endsWith('in=cmp%3Asys') && page.path[0] === 'cmp:sys'"), await b.run("location.search"));
+    await box("pump"); await press(`inches.3mf (${Math.round(files["inches.3mf"].length / 1000)} KB)`); await there();
+    check("another unit is turned into millimetres", /1524 × 1016 × 660\.4 mm/.test(await says()) && /Base plate.*Post/.test(await says()), await says());
+    await b.run("document.querySelector('#trail button').click()"); await sleep(100);
+    check("the trail leads out of it", await b.run("!page.shape && !page.path.length && !location.search.includes('shape')"), await b.run("location.search"));
+
+    const nobodys = async (name) => { await b.run(`[...document.querySelectorAll("#panel button")].find((x) => x.textContent.startsWith(${plain(name)})).click()`); await sleep(400); };
+    await nobodys("pictured.glb"); check("one with pictures on its surfaces opens without them", await there(), await b.text("#shape"));
+    await press("Back to the drawing"); await sleep(150);
+    for (const [name, words] of [["packed.glb", /packed in a way/], ["damaged.stl", /could not be read as a shape|no shape in this file/], ["lost.glb", /did not get through/]]) {
+      await nobodys(name);
+      check(`${name}: the page says what is wrong, and the way back stands beside it`, await b.until(`${words}.test(document.querySelector('#shape').textContent)`), await b.text("#shape"));
+      await press("Back to the drawing"); await sleep(150);
+    }
+    await nobodys("slow.glb");
+    check("while it is on its way the page says so", /Opening slow\.glb/.test(await b.text("#shape")), await b.text("#shape"));
+    await press("Back to the drawing"); await sleep(150);
+    check("leaving stops it, and nothing opens later", await b.run("window.givenUp === true && !page.shape && document.querySelector('#shape').hidden"));
+
+    await b.open({ design: "abc", before: before("[502, { error: 'no' }]") });
+    check("when flo2 cannot tell, the page says so and the drawing is there", await b.until("/could not be read just now/.test(document.querySelector('#panel').textContent)") && await b.run("page.design.top.boxes.length === 2"), await says());
+    await b.open({ design: "abc", before: before("[404, { error: 'no such address' }]") });
+    await sleep(100); check("a flo2 that knows nothing of shapes yet is no trouble", !/shape/i.test(await says()), await says());
+
+    if (b.phones) {
+      await b.open({ design: "abc", before: before(), width: 390, height: 800, scale: 3, phone: true, more: "&in=cmp%3Asys&shape=pump.glb" });
+      check("on a phone it opens, above what is said of it", await there(15000) && await b.run("document.querySelector('#shape canvas').clientHeight > 300 && document.querySelector('#panel').getBoundingClientRect().top >= document.querySelector('#shape').getBoundingClientRect().bottom - 1 && document.documentElement.scrollWidth <= 390"));
+      await b.shot("shape-phone");
+      if (b.fingers) {
+        const [px, py] = await middle(), a = await facing(), d = await away();
+        await b.touch("touchStart", [[px, py]]); for (let i = 1; i <= 6; i++) { await b.touch("touchMove", [[px + 20 * i, py]]); await sleep(20); } await b.touch("touchEnd", []); await sleep(100);
+        check("a finger turns it", Math.abs((await facing())[0] - a[0]) > 15, plain([a, await facing()]));
+        await b.touch("touchStart", [[px - 30, py], [px + 30, py]]); for (let i = 1; i <= 6; i++) { await b.touch("touchMove", [[px - 30 - 12 * i, py], [px + 30 + 12 * i, py]]); await sleep(20); } await b.touch("touchEnd", []); await sleep(100);
+        check("two fingers bring it closer", (await away()) < d * 0.8, plain([d, await away()]));
+      }
+    }
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
   },
 

@@ -3,7 +3,7 @@ import { createDrawing } from "./drawing.js";
 import { KINDS, ABOUT, FLOWS, UNSAID, MOST, newId, kindsAt, systemOf, oneWhole, newDrawing, asAnother, isUntouched, newBox, newWire, inDesign, newFunction, nameOf as named, wireName, whyNotJoin, mayOffer } from "./designs.js";
 import { changesBetween, howMany, putOnto, renamed, takeOut, setText, textIn, holdersOf, isIn, inWords, rootOf, wayOf } from "./changes.js";
 import { inBrowser, draftOf } from "./keep-in-browser.js";
-import { saveToFlo2, pressedBeforeSignIn, designInFlo2, whoIsIt } from "./flo2.js";
+import { saveToFlo2, pressedBeforeSignIn, designInFlo2, shapesInFlo2, fileInFlo2, whoIsIt } from "./flo2.js";
 import { needsOf } from "./needs.js";
 import { $, el, button, list, say, toSay, trouble, viewOnly, asked, addressOf, isHere, openOther, wayHere, wayOnFrom, goTo, linkTo, pathTo, showTrail, showViews, choose } from "./common.js";
 
@@ -199,11 +199,12 @@ function pick(what, type) {
 
 /* Show the level the path leads to, as far as it still leads. */
 function go(how) {
+  if (shown) { closeShape(); history.replaceState({ ...history.state, shape: undefined }, "", here()); }
   let l = design.top;
   path = path.slice(0, path.findIndex((id) => { const b = l.boxes.find((x) => x.id === id); l = b && b.inside; return !l; }) >>> 0);
   drawing.allow({ change: !locked(), move: !locked() });
   $("message").textContent = "";
-  if (wanted && design.opened && !isHere(here()) && asked.has("in")) { asked.delete("in"); history.replaceState(history.state, "", addressOf({ design: wanted })); } // no longer where it says
+  if (wanted && design.opened && !isHere(here()) && !isHere(addressOf({ design: wanted, in: path.at(-1), shape: shapeAsked() ?? undefined })) && asked.has("in")) { asked.delete("in"); history.replaceState(history.state, "", addressOf({ design: wanted })); } // no longer where it says
   views(); if (listing) needs.show(how);
   trail(); about(); palette(); buttons(); panel(null);
   if (whyNot() || listing) tellKept();
@@ -212,7 +213,7 @@ function go(how) {
 
 function trail() {
   const up = (n) => () => { path = path.slice(0, n); go(); };
-  showTrail([{ name: topName(), go: up(0) }, ...boxesOnPath().map((b, i) => ({ name: nameOf(b), go: up(i + 1) }))]);
+  showTrail([{ name: topName(), go: up(0) }, ...boxesOnPath().map((b, i) => ({ name: nameOf(b), go: up(i + 1) })), ...(shown ? [{ name: shown.file }] : [])]);
 }
 /* What the whole design is for, at every level. Where it can't be written and says nothing, there is no box. */
 const purpose = $("about").querySelector("textarea");
@@ -276,7 +277,7 @@ function overview(l) {
       : design.saved ? "Pick a box or a wire to read it. Double-click a part to look inside."
       : !path.length ? "This is your whole system, and what is around it. Double-click its box to draw the parts inside. Add the people and outside systems it deals with here, and drag from a ＋ to another box to join them."
       : l.boxes.length ? "Pick a box or a wire. Drag from a ＋ to another box to join them. Double-click a part to look inside, or an empty place to add one." : "What you draw is listed here." }),
-    design.opened && !path.length ? [waiting(), takenOut()] : null,
+    design.opened && !path.length ? [waiting(), takenOut(), el("div", { className: "shapes" }, everyShape())] : null,
     l.boxes.length ? [el("h3", { textContent: "Boxes" }), list(l.boxes.map(toBox))] : null,
     l.wires.length ? [el("h3", { textContent: "Interfaces" }), list(l.wires.map(toWire))] : null,
     !path.length && design.opened ? notDrawn(design.opened) : null,
@@ -347,6 +348,7 @@ function boxPanel(b, l) {
     field(whole && !wanted ? "Name, also the design's" : "Name", "input", b, "name", renamed),
     whole && wanted && !locked() ? el("p", { className: "quiet", textContent: `This is the name of the box. In your list of designs it stays "${design.opened.name}".` }) : null,
     designsOf(b).length ? [el("h3", { textContent: designsOf(b).length > 1 ? "Has designs of its own" : "Has a design of its own" }), el("ul", { className: "said-so" }, designsOf(b).map((d) => el("li", {}, toOther(d, d.name))))] : null,
+    el("div", { className: "shapes", box: b.id }, shapesOf(b.id)),
     b.does ? does(b) : field(wanted ? kind.says : kind.asks, "textarea", b, "text", () => drawing.redress([b.id])),
     el("div", { className: "actions" }, kind.holds ? button("Look inside", () => (locked() ? further : lookInside)(b.id)) : null, locked() || whole ? null : button("Delete", remove)),
     mine.length ? [el("h3", { textContent: "Interfaces" }), list(wires.map(([, shown]) => shown))] : null,
@@ -393,6 +395,85 @@ function wirePanel(w) {
 }
 
 /* ---- saving it to flo2 ---- */
+/* ---- the shapes of its parts ---- */
+/* What flo2 holds of them, asked once the drawing is there, and `shown`, the one that is open in the drawing's place: { file, stop, view? }. */
+let shapes = [], noShapes = "", shown = null;
+const largeness = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`);
+const toShape = (s) => button(`${s.file} (${largeness(s.bytes)})`, () => openShape(s.file));
+function shapesOf(id) {
+  const its = shapes.filter((s) => s.boxes.some((x) => x.id === id));
+  return its.length ? [el("h3", { textContent: its.length > 1 ? "Its shapes" : "Its shape" }), list(its.map(toShape))] : [];
+}
+/* At the top, all of them; one that no box has is told apart, since a chat has to say whose shape it is. */
+function everyShape() {
+  if (noShapes) return [el("p", { className: "quiet", textContent: noShapes })];
+  const has = (s) => s.boxes.some((x) => standsAt(x.id)), its = shapes.filter(has), nobodys = shapes.filter((s) => !has(s));
+  return [
+    its.length ? [el("h3", { textContent: "Shapes" }), list(its.map((s) => el("div", {}, toShape(s), el("p", { className: "quiet of", textContent: s.boxes.map((x) => x.name).join(", ") }))))] : [],
+    nobodys.length ? [el("h3", { textContent: "Shapes of no box" }), list(nobodys.map(toShape)), el("p", { className: "quiet", textContent: "The design does not say which part has this shape. A chat can: name the file and the part." })] : [],
+  ].flat();
+}
+/* Into the panel that is there, touching nothing else of it: someone may be typing in it. */
+function tellShapes() { for (const at of $("panel").querySelectorAll(".shapes")) at.replaceChildren(...(at.box ? shapesOf(at.box) : everyShape()).flat()); }
+
+const shapeAsked = () => new URLSearchParams(location.search).get("shape");
+/* `step` is a step of the browser's own, so its Back closes the shape; not when the address already names it. */
+async function openShape(file, { step: further = true } = {}) {
+  step(); closeShape();
+  const stop = new AbortController(), mine = shown = { file, stop }, s = shapes.find((x) => x.file === file), picked = drawing.picked;
+  mine.back = picked;
+  if (further) history.pushState({ ...history.state, shape: true }, "", addressOf({ design: wanted, in: path.at(-1), shape: file }));
+  $("shape").hidden = false; trail();
+  const said = el("p", { role: "status", textContent: `Opening ${file}${s ? ` (${largeness(s.bytes)})` : ""}…` });
+  $("shape").replaceChildren(said);
+  $("panel").replaceChildren(...shapePanel(file, s));
+  try {
+    const [{ showShape }, bytes] = await Promise.all([import("./shape.js"), fileInFlo2(wanted, file, stop.signal)]);
+    if (shown !== mine) return;
+    const view = await showShape($("shape"), bytes, file, `The shape in ${file}. Arrow keys turn it, + and - bring it closer and further away.`);
+    if (shown !== mine) { view.close(); return; }
+    mine.view = view;
+    $("panel").replaceChildren(...shapePanel(file, s, view));
+    $("shape").querySelector("canvas").focus({ preventScroll: true });
+  } catch (e) {
+    if (shown !== mine) return;
+    console.warn(e);
+    $("shape").replaceChildren(said); // a try that failed late may have left something there
+    said.textContent = e instanceof TypeError ? "The part of this page that shows shapes did not load. Check your connection, then open it again." : e.message;
+  }
+}
+function closeShape() {
+  if (!shown) return;
+  shown.stop.abort(); shown.view?.close(); shown = null;
+  $("shape").hidden = true; $("shape").replaceChildren();
+}
+/* The drawing as it was left, with the same box picked. */
+function backToDrawing() { const { back } = shown; closeShape(); trail(); panel(back); drawing.focus(); }
+function leaveShape() { if (history.state?.shape) history.back(); else { history.replaceState(history.state, "", here()); backToDrawing(); } }
+addEventListener("popstate", () => { if (!wanted) return; const file = shapeAsked(); if (file && file !== shown?.file) openShape(file, { step: false }); else if (!file && shown) backToDrawing(); });
+/* A size to be read: in the metres or millimetres a person would say it in, when the file says what its units are. */
+function sizeWords(size, unit) {
+  const mm = size.map((n) => n * (unit ?? 1)), metres = unit !== null && Math.max(...mm) >= 2000, round = (n) => String(Number(n.toPrecision(4)));
+  return `${mm.map((n) => round(metres ? n / 1000 : n)).join(" × ")}${unit === null ? "" : metres ? " m" : " mm"}`;
+}
+function shapePanel(file, s, view) {
+  const whose = s?.boxes.map((x) => x.name).join(", ");
+  const from = (words, side) => button(words, () => view.look(side));
+  const ticks = view && view.pieces.length > 1 ? view.pieces.map((p, i) => [p, el("input", { type: "checkbox", checked: true, onchange: (e) => p.show(e.target.checked) }), p.name || `Piece ${i + 1}`]) : [];
+  const all = (yes) => { for (const [p, tick] of ticks) { tick.checked = yes; p.show(yes); } };
+  return [
+    el("h2", { textContent: file }),
+    whose ? el("p", { textContent: `The shape of ${whose}` }) : null,
+    view ? [
+      el("p", {}, "Width, depth and height: ", el("strong", { textContent: sizeWords(view.size, view.unit) }), view.unit === null ? el("span", { className: "quiet", textContent: " in the file's own units, which this kind of file does not name. Millimetres are usual." }) : null),
+      el("div", { className: "actions" }, from("Front", "front"), from("Side", "side"), from("Top", "top"), from("From a corner", "corner")),
+      ticks.length ? [el("h3", { textContent: `Its ${ticks.length} pieces` }), el("div", { className: "ticks" }, ticks.map(([, tick, name]) => el("label", {}, tick, name))), el("div", { className: "actions" }, button("Show all", () => all(true)), button("Hide all", () => all(false)))] : null,
+      el("p", { className: "quiet", textContent: viewOnly ? "Drag to turn it. Pinch to come closer, and move it with two fingers." : "Drag to turn it, scroll to come closer, and drag with the right button to move it. The arrow keys turn it too." }),
+    ] : null,
+    el("div", { className: "actions" }, button("Back to the drawing", leaveShape)),
+  ].flat(3).filter((n) => n != null);
+}
+
 async function save(how) {
   if (shut()) return;
   step();
@@ -533,7 +614,7 @@ $("clear").onclick = () => {
 };
 document.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();
-  if (!(e.ctrlKey || e.metaKey) || viewOnly || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || !["z", "y"].includes(key)) return;
+  if (!(e.ctrlKey || e.metaKey) || viewOnly || shown || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || !["z", "y"].includes(key)) return;
   e.preventDefault();
   travel(key === "z" && !e.shiftKey);
 });
@@ -576,10 +657,14 @@ if (left && asked.has("record")) { // picked in the other view
   if (path.length) asked.set("in", path.at(-1));
   history.replaceState(history.state, "", here());
 }
+if (wanted && left) {
+  const file = shapeAsked();
+  shapesInFlo2(wanted).then((them) => { shapes = them; }, (e) => { noShapes = e.message; }).then(() => { if (shown) return; tellShapes(); if (file) openShape(file, { step: false }); });
+}
 if (wanted) { if (left) document.title = `${design.opened.name} · flo2`; else $("panel").replaceChildren(el("h2", { textContent: "Not opened" }), ...trouble(failed)); }
 else if (left) tellKept();
 else if (!viewOnly) pick({ boxes: [systemOf(design).id] }, true);
 if (!wanted && (failed || (left && left.said))) say(failed ? failed.message : left.said, { stay: true });
 if (!wanted && pressedBeforeSignIn() && left) save({ back: true });
 place.onChangedElsewhere((next) => { if (sending) return; take(next); tellKept(); say("This drawing was changed in another tab. This is how it is now."); });
-if (asked.has("check")) window.page = { get design() { return design; }, get path() { return path; }, drawing, look: lookInside };
+if (asked.has("check")) window.page = { get shape() { return shown?.view; }, get design() { return design; }, get path() { return path; }, drawing, look: lookInside };
