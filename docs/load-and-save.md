@@ -136,7 +136,7 @@ one that is open; in the drawing's address it names the thing to pick once the d
     GET /api/design-records/<id>                    200 { design: { name, id }, may_change, rows, more: [{ kind, count }], waiting: [{ id, kind, name, why }] }
     GET /api/design-records/<id>/kind?kind=<kind>   200 { rows }          a kind that `more` counts
     GET /api/design-records/<id>/find?words=<words> 200 { ids }           those that say all the words, in any of their texts
-    GET /api/design-records/<id>/record?id=<id>     200 { record: { id, kind, name, status?, withdrawn?, props, people, links, links_in_all, proof?, may?, mark?, rests?, answered?, carried?, carries? } }
+    GET /api/design-records/<id>/record?id=<id>     200 { record: { id, kind, name, status?, withdrawn?, props, people, links, links_in_all, proof?, may?, mark?, rests?, answered?, carried?, carries?, asks_undoing? } }
     GET /api/design-records/<id>/history?id=<id>    200 { since, touches: [{ at, by, app?, tool, wrote }], touches_in_all }
     400, 403, 404, 502, 503 { error }               `error` is a sentence for the person
 
@@ -149,7 +149,9 @@ one that is open; in the drawing's address it names the thing to pick once the d
 - `proof`, on a capability, is what stands behind its status: `{ made: [{ id, name, on? }], tests: [{ id, name, status, on?, out?, mark }], needs: [{ id, name, coverage? }] }`,
   the newest first. `mark` is another one when the test has another result.
 - `may` holds what this person may do to the record, of the acts below. It is not there when that is nothing. `mark` is of the record as it was
-  read, and goes back with the act. `rests` is `[{ id, kind, name }]`, what rests on it. `answered` is `{ words, by, on }`, the answer to an open
+  read, and goes back with the act. `rests` is `[{ id, kind, name }]`, what rests on it.
+  `asks_undoing`, on a decision, is how many things rest on it, where that is so many that whoever replaces or withdraws it is first asked what undoing that
+  would cost. `answered` is `{ words, by, on }`, the answer to an open
   decision that no chat has taken up yet.
 - `carried`, on a requirement, is `{ mark, boxes: [{ id, name, through: [{ id, name, made, tests, also }] }], pieces: [{ id, name, boxes }] }`: `through` are the
   capabilities of that box that meet it, none where it was given to the box itself, each with the names of what was made for it, of its tests, and of
@@ -183,14 +185,17 @@ In the same file, on the record itself, and for a new one above the list. `take-
     POST /api/design-records/<id>/decide     { visit, save, words, why }                  a decision, which counts at once
     POST /api/design-records/<id>/need       { visit, save, words, why }                  a requirement, proposed; `why` may be empty
     POST /api/design-records/<id>/change     { visit, save, id, mark, words, name?, why }  a decision, a requirement or a constraint
-    POST /api/design-records/<id>/withdraw   { visit, save, id, mark, why }
+    POST /api/design-records/<id>/withdraw   { visit, save, id, mark, why, if_undone? }
     POST /api/design-records/<id>/put-back   { visit, save, id, mark, why }               one that was withdrawn here; `why` may be empty
-    POST /api/design-records/<id>/replace    { visit, save, id, mark, words, why }        a decision, by a new one
+    POST /api/design-records/<id>/replace    { visit, save, id, mark, words, why, if_undone? }   a decision, by a new one
     POST /api/design-records/<id>/answer     { visit, save, id, mark, words }             a question, or an open decision, which stays open for the next chat
     POST /api/design-records/<id>/accept     { visit, save, id, mark, why }               a requirement that another design sent
     POST /api/design-records/<id>/drop       { visit, save, id, mark, why }
       409 { error, clash: { what: "record", name, now: { name, words, status }, mark } }   the record was changed meanwhile; nothing is written
 
+- `if_undone` goes along where the record says `asks_undoing`: `{ undoing_costs, capped?, if_right }`, what undoing it would cost, whether there is a
+  limit to that and how far it goes if it is right, or `{ rather_not_say: true }`, only when the person ticked that. With nothing said flo2 answers 400
+  and writes nothing. It is kept on the new decision, or on the withdrawal.
 - A record whose name is only the beginning of its words is changed by its words alone. `name` is sent when it has one of its own.
 - After a take-back there may be no `record`: what was new is gone, and the page shows none.
 
