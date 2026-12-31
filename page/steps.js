@@ -148,6 +148,7 @@ export const around = (flat) => flat.reduce((sum, [x, y], i) => { const [px, py]
 /* What a file's text holds, or a sentence for the person:
      numbers: [{ name, words, value, unit, typed }]   `typed`: a plain size, which a person can change; one worked out from others is not
      unknown: [{ name, why }]                         the steps this page can't work out; the shape is only told of when there are none
+     worth(name, values) -> what a number comes to with those values, in millimetres, or null
      stepsWith(values) -> [{ name, body, type, does, sizes, places, rings }]   each step with its sizes in millimetres, for { name: value } in place of the file's */
 export function readSteps(text) {
   let file;
@@ -183,6 +184,7 @@ export function readSteps(text) {
   }).filter((s) => s.why);
   return {
     numbers, unknown,
+    worth(name, values) { try { return lookUp(values)(name); } catch { return null; } },
     stepsWith(values) {
       const of = lookUp(values);
       return steps.map((s) => {

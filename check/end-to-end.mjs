@@ -1,7 +1,7 @@
 // A drawing made by hand in the real page, saved through flo2's real gateway, read back out of the design through its chat door, and
 // opened on the page again, where a box a chat added stands beside the others and a moved one stays moved. Then it is changed on the page:
 // a chat reads each change in the design, is owed it, and one made in both places is asked about. Last, a hub that holds it is opened, and the
-// design from there.
+// design from there. In between, a design is begun with a part built up from shapes, which is a file of its own there, with numbers to change.
 // Once with new designs starting on each engine. Needs, beside what check.mjs needs:
 //   FLO2           a checkout of flo2 with its packages installed
 //   DATABASE_URL   an empty Postgres 17 with flo2's migrations run
@@ -230,6 +230,20 @@ try {
       await bare2.locator("#needs input").fill(`Shed on ${on}`); await bare2.locator("#needs textarea").first().fill("It stays dry.\nIn winter too."); await bare2.locator("#needs .main").click(); await b.until("!!page.design.saved", 60000);
       const shed = await b.run("page.design.saved?.id"), wants = shed && await chat("use_design_tool", { design: shed, tool: "scan_nodes", arguments: { node_type: "Requirement" } }), list = wants?.items ?? wants?.result?.items ?? [];
       check(`${on}: a design begins with its requirements alone`, list.length === 1 && list[0].properties.statement === "It stays dry.\nIn winter too." && list[0].properties.status === "proposed", JSON.stringify(wants) + await b.text("#message"));
+      /* A design begun with a part built up from shapes: each is a file of its own, seen again as it was drawn, whose numbers are changed. */
+      await b.open(); await b.type(`Bracket on ${on}`); await b.run("[...document.querySelectorAll('#views button')].find((x)=>x.textContent==='Shapes').setAttribute('data-shapes','')"); await b.press("[data-shapes]");
+      await b.until("!!document.querySelector('#palette button')"); await b.button("Box"); await b.type("Plate"); await b.until("!!page.making.view", 20000); await b.button("Round hole");
+      const round = 60 * 40 * 20 - Math.PI * 25 * 20; check(`${on}: a plate with a hole is drawn`, await b.until(`Math.abs(page.making.told?.volumes[0] - ${round}) < 5`, 15000), JSON.stringify(await b.run("page.making.told")));
+      const pieces = (await b.top()).boxes[0].inside.boxes[0].shape.pieces; await b.button("Save to flo2"); await b.until("!!page.design.saved", 60000);
+      const bracket = await b.run("page.design.saved?.id"), begun = bracket && await chat("read_my_design_back", { design: bracket }), drew = begun?.began_as_a_drawing?.shapes_drawn ?? [];
+      check(`${on}: the first chat is told what was drawn`, pieces.length === 2 && drew.length === 1 && /^plate\.steps\.json: .*60 x 40 x 20 mm; cut out: "Hole" 10 mm across and 20 mm long, upright/.test(drew[0]), JSON.stringify([pieces, drew, await b.text("#message")]));
+      await b.open({ design: bracket, fresh: false, more: "&shape=plate.steps.json" });
+      check(`${on}: the shape opens as it was drawn, with its numbers`, await b.until("/60 × 40 × 20 .*Its numbers/.test(document.querySelector('#panel').textContent)", 20000) && /box_width/.test(await says()) && /hole_diameter/.test(await says()), (await says()) + (await b.text("#shape")));
+      const wide = `[...document.querySelectorAll('#panel label.sized')].find((l) => l.firstChild.textContent === 'box_width').querySelector('input')`;
+      await b.run(`(() => { const i = ${wide}; i.setAttribute('data-n', ''); i.scrollIntoView(); })()`); await b.press("[data-n]"); await b.run(`${wide}.select()`); await b.type("80");
+      check(`${on}: and another number is followed by it`, await b.until("/80 × 40 × 20 /.test(document.querySelector('#panel').textContent)", 20000), await says());
+      await b.press("#panel textarea"); await b.type("Room for a second bolt."); await b.button("Save");
+      check(`${on}: and is kept`, await b.until("/Changed the number box_width from 60 mm to 80 mm in plate\\.steps\\.json/.test(document.querySelector('#panel').textContent)", 20000), await says()); await b.shot("10-end-to-end-drawn-shape-" + on);
       /* In a hub, with another design that says it is a part of it, and that has a box for it. */
       await b.open(); await b.type(`Kitchen on ${on}`); await b.button("Save to flo2"); await b.until("!!page.design.saved");
       const kitchen = await b.run("page.design.saved.id"), hub = `River & "co" on ${on}`, use = (tool, args) => chat("use_design_tool", { design: kitchen, tool, arguments: args });

@@ -9,6 +9,11 @@ export function say(text, { stay = false } = {}) { $("message").textContent = te
 /* A sentence to say in a chat, with a button that copies it. */
 export const toSay = (ask) => [el("p", { className: "said", textContent: ask }),
   el("div", { className: "actions" }, button("Copy", (e) => navigator.clipboard.writeText(ask).then(() => (e.target.textContent = "Copied"), () => say("This browser did not allow copying. Select the words instead."))))];
+/* A size to be read: in the metres or millimetres a person would say it in, when the file says what its units are. */
+export function sizeWords(size, unit) {
+  const mm = size.map((n) => n * (unit ?? 1)), metres = unit !== null && Math.max(...mm) >= 2000, round = (n) => String(Number(n.toPrecision(4)));
+  return `${mm.map((n) => round(metres ? n / 1000 : n)).join(" × ")}${unit === null ? "" : metres ? " m" : " mm"}`;
+}
 /* What went wrong with flo2, in the side panel, with the way to sign in when that is what is missing. */
 export const trouble = (e) => [el("p", { textContent: e.message }), e.signIn ? el("div", { className: "actions" }, button("Sign in", () => signIn().catch((x) => say(x.message, { stay: true })))) : null].filter(Boolean);
 
