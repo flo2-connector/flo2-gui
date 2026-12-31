@@ -18,4 +18,4 @@ function show(story, part) {
 $("fit").onclick = () => view.drawing.fit();
 $("kept").textContent = "A made-up story, only to look at";
 show(STORY);
-if (asked.has("check")) window.page = { get design() { return view.shown; }, get drawing() { return view.drawing; }, show };
+if (asked.has("check")) window.page = { get design() { return view.shown; }, get drawing() { return view.drawing; }, show, close() { view.close(); } };

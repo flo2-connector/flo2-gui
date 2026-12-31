@@ -14,14 +14,15 @@
 
 ## What this repository is
 
-The page at flo2.io where a person sees, starts and changes a design as boxes and wires. An author or a DM is meant to change a
-story's parts on the same page later, so nothing about designs goes in the drawing part.
+The page at flo2.io where a person sees, starts and changes a design as boxes and wires. An author changes a story's parts with the same
+drawing on a story's own site, so nothing about designs goes in the drawing part.
 
 - `page/`: the page. Plain files, no build step. `start.js` picks one of five by the address: `page.js`, a design and the drawing in this
   browser; `records.js` (`&view=records`), the same design as its records, with its words in `record-words.js` and what is entered there, in `entering.js`: what was built and tested, and what is decided, asked for and answered; which boxes carry a requirement is in `allocating.js`; `hub.js`, a hub whose designs are the boxes, only to look at, with its words in `hubs.js`; or `story.js` (`?story`), a first look
   at how a story is told, only to look at, with its words and rules in `stories.js` and the made-up story it shows in `made-up-story.js`.
   What it shows and says is in `story-view.js`, which knows nothing of flo2: storybug.io shows a person's own story with a copy of it
   (`docs/load-and-save.md`, "A story to look at"), so it, `stories.js`, `drawing.js` and `elements.js` import nothing else.
+  `story-changing.js` changes a story on that picture, for such a site and not here, and `story-changes.js` works out what was changed and puts it onto a story that has moved on; the same holds for them.
   The fifth, `alone.js` (`?files`), works without flo2: a person hands it the exported files of a hub, looks, and gives their word on what waits; it writes no design. `exports.js` reads them by
   flo2-core's own rules, which the check `files` holds it to; `tiers.js` makes the drawing, `standing.js` the list of how every design stands, with what each owes as a page flo2-core wrote counts it, `word.js` the list of what a person decides there, for their agent; `one-file.py` puts it all in one HTML file.
   `shape.js` shows a part's shape and turns it with a library that `shape-library/build.sh` makes, and is
