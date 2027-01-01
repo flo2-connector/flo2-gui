@@ -84,6 +84,8 @@ export function recordsInFlo2(design) {
       if (!status) throw Object.assign(new Error("flo2 did not answer, so it is not known whether this was saved. Press it again: nothing is entered twice."), { unknown: true });
       throw Object.assign(new Error(said.error || `flo2 could not save this just now (${status}). Press it again in a minute: nothing is entered twice.`), { unknown: status >= 500 });
     },
+    /* What changing numbers of the design would do to what is worked out from them: [{ id, was, now }]. Nothing is saved. */
+    tryNumbers: async (numbers) => (await told(`/api/design-records/${encodeURIComponent(design)}/try-number`, { numbers })).tried,
     /* The names of the files the design has. */
     files: async () => (await told(`/api/files/${encodeURIComponent(design)}`)).files.filter((f) => !f.record).map((f) => f.name),
     /* Put a file of this device in the design, under a name. The same file and name again is no second one. */

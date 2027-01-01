@@ -3,6 +3,7 @@
 import { recordsInFlo2 } from "./flo2.js";
 import { $, el, button, list, say, trouble, asked, addressOf, wayHere, showTrail, showViews, choose } from "./common.js";
 import { LEFT, carriedInWords, carriedPart, shownAbove } from "./allocating.js";
+import { numberPart } from "./design-numbers.js";
 import { entering } from "./entering.js";
 import { LISTED, manyOf, oneOf, isDrawn, statusOf, textsOf, personOf, linksInWords, COVERAGE, didWhat, appOf, referenceTo, resultOf } from "./record-words.js";
 
@@ -154,6 +155,7 @@ function recordPanel(r) {
     el("h2", { textContent: named(r) }),
     el("p", { className: "quiet" }, [oneOf(r.kind), r.withdrawn ? "withdrawn" : "", statusOf({ ...r, idea: r.kind === "Decision" && r.status === "proposed" && r.props.kind === "exploratory" })].filter(Boolean).join(" · "), failed ? el("b", { className: "bad", textContent: " · a test of it failed" }) : null),
     says ? text(says) : null,
+    numberPart(r, open),
     all.may_change && !(r.proof && r.withdrawn) ? enters.part(r) : null,
     carriedPart(r, open),
     !all.may_change && r.answered ? [el("h3", { textContent: "The answer to it" }), text(r.answered.words)] : null,

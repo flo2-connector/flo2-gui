@@ -121,6 +121,11 @@ label input, label textarea, label select { font-size:15px; color:var(--ink); }
 .ticks label, .entering .tick { display:flex; align-items:center; gap:10px; margin:0; padding:8px 0; color:var(--ink); font-size:15px; cursor:pointer; }
 .ticks label[hidden] { display:none; }
 .ticks input, .tick input { display:inline-block; width:20px; height:20px; margin:0; flex-shrink:0; }
+.amount .typed { display:flex; align-items:center; gap:8px; margin-top:5px; color:var(--ink); font-size:15px; }
+.amount input { flex:1; margin:0; }
+.entering details { margin:0 0 12px; }
+.does { margin-bottom:12px; }
+.does h3:first-child { margin-top:0; }
 .asks { margin-bottom:14px; }
 .asks p { margin:0 0 8px; }
 .list .asks button { width:auto; margin:0; }

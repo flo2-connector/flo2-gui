@@ -240,6 +240,24 @@ In the same file, on the record itself, and for a new one above the list. `take-
 - A record whose name is only the beginning of its words is changed by its words alone. `name` is sent when it has one of its own.
 - After a take-back there may be no `record`: what was new is gone, and the page shows none.
 
+### A number of the design
+
+A constraint that holds a number has it as `limit` and `unit` in its `props`. Where a calculation works it out, `limit_source` names that, and `may` has no
+`number`: it follows. The form is in `page/design-numbers.js`; `entering.js` keeps and saves it like the others.
+
+    POST /api/design-records/<id>/try-number { numbers: [{ id, was, now }] }                 nothing is saved
+      200 { tried: { mark, numbers, beside, taken_by, no_longer, holds_now, calculations, words, says_old, made } }
+    POST /api/design-records/<id>/number     { visit, save, id, numbers: [{ id, was, now }], mark, why }
+      409 { error, clash: { what: "record", ... , mark } }   a number, or a calculation that takes one, is not what was shown; nothing is written
+
+- `was` and `now` are numbers in the unit the record has. The page asks when the form opens, with nothing changed, and again half a second after each key.
+- `beside` are the other numbers the same calculations take, `{ id, name, value, unit }`. Any of them can be changed in the same save.
+- `calculations`: `{ id, name, moved: [{ what, was, now }], same, behind, not? }`. `not` says why one cannot be worked out again: it stays as it was.
+- `no_longer` and `holds_now` are results that were true and are false, and the other way round: `{ what, calculation, name }`. Whether that is good the page
+  does not say, for it cannot know: that a gust stalls the wing is not to hold, that it is light enough is.
+- `words` is what the record itself comes to say where it said the old number; `says_old` is what else says it; `made` was made with it. The page changes neither.
+- Saving keeps what was shown: `mark` is that of the last `tried`, and the page saves nothing it has not shown. It is not taken back but changed back, with a reason.
+
 ### Which boxes carry a requirement
 
 The form is in `page/allocating.js`; `entering.js` keeps and saves it like the others.
