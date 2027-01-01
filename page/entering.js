@@ -11,6 +11,7 @@ import { HOW, resultOf, oneOf, statusInWords, wordsKeyOf } from "./record-words.
 const cutFrom = (name, words = "") => { const line = words.trim().split("\n")[0].trim().replace(/\s+/g, " "); return line === name || (name.endsWith("…") && line.startsWith(name.slice(0, -1))); };
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); };
 const NEW = "";
+const ticked = (x) => x.type === "radio" || x.type === "checkbox";
 
 /* `design`: its id; `flo2`: recordsInFlo2 of it; `day`: a date in words; `saved(record)`: something was entered, and this is the record as it is now;
    `redraw()`: show this part again, in the record and above the list; `gone(id)`: a record that was new is taken back; `boxes()`: the design's boxes as the list has them. */
@@ -108,11 +109,11 @@ export function entering({ design, flo2, day, saved, redraw, gone, boxes }) {
       } catch (e) { message.replaceChildren(...trouble(e)); }
     }
     /* Somebody sent to sign in finds what they typed again; a file they picked they pick again. */
-    const keep = () => sessionStorage.setItem(DRAFT, JSON.stringify({ of: at, act, was, values: Object.fromEntries(Object.entries(fields).map(([k, x]) => [k, x.type === "radio" ? x.checked : x.value])) }));
+    const keep = () => sessionStorage.setItem(DRAFT, JSON.stringify({ of: at, act, was, values: Object.fromEntries(Object.entries(fields).map(([k, x]) => [k, ticked(x) ? x.checked : x.value])) }));
     const back = JSON.parse(sessionStorage.getItem(DRAFT) || "null");
     if (back?.of === at && back.act === act && back.was === was) {
       sessionStorage.removeItem(DRAFT);
-      for (const [k, x] of Object.entries(fields)) if (k in back.values) { if (x.type === "radio") x.checked = back.values[k]; else x.value = back.values[k]; x.dispatchEvent(new Event(x.tagName === "SELECT" ? "change" : "input")); }
+      for (const [k, x] of Object.entries(fields)) if (k in back.values) { if (ticked(x)) x.checked = back.values[k]; else x.value = back.values[k]; x.dispatchEvent(new Event(x.tagName === "SELECT" ? "change" : "input")); }
     }
     its.first = first; its.fields = fields;
     forms.set(at, its);
@@ -150,6 +151,19 @@ export function entering({ design, flo2, day, saved, redraw, gone, boxes }) {
   /* What rests on it, said before it is changed or withdrawn. */
   const resting = (r) => (r.rests?.length ? [el("p", { textContent: "These rest on it. They stay as they are, and the next chat goes through them with you:" }),
     el("ul", { className: "said-so" }, r.rests.slice(0, MOST_RESTING).map((x) => el("li", { textContent: `${x.name} (${oneOf(x.kind).toLowerCase()})` })), r.rests.length > MOST_RESTING ? el("li", { textContent: `and ${r.rests.length - MOST_RESTING} more` }) : null)] : []);
+  /* What undoing it would cost, asked before a decision much rests on is replaced or withdrawn. When that is so is flo2's to say (`asks_undoing`: how many
+     things rest on it), and so is whether enough was said. Never answered for them: not saying is theirs to tick. */
+  function undoing(r, done, itself, that) {
+    if (!r.asks_undoing) return { shown: [], fields: {}, said: () => ({}) };
+    const costs = area(), limit = el("select", {}, new Option("I have not said", ""), new Option("Yes, it can only cost so much", "yes"), new Option("No, it could keep growing", "no")), right = area(), unsaid = el("input", { type: "checkbox" });
+    const asks = el("div", {}, field(`If ${itself} turns out wrong, what would undoing ${that} cost?`, costs), field("Is there a limit to that cost? (not needed)", limit), field("If it is right, how far does it go? (not needed)", right));
+    unsaid.oninput = () => { asks.hidden = unsaid.checked; };
+    return {
+      shown: [el("p", { textContent: `${r.asks_undoing} things rest on this decision. So before it is ${done}, you are asked what it would take to go back. What you say is kept in your words.` }), asks, el("label", { className: "tick" }, unsaid, "I would rather not say")],
+      fields: { costs, limit, right, unsaid },
+      said: () => ({ if_undone: unsaid.checked ? { rather_not_say: true } : { undoing_costs: costs.value, if_right: right.value, ...(limit.value ? { capped: limit.value === "yes" } : {}) } }),
+    };
+  }
   const on = (r, more) => ({ id: r.id, ...clash, ...more });
   const FORMS = {
     change(r) {
@@ -159,12 +173,12 @@ export function entering({ design, flo2, day, saved, redraw, gone, boxes }) {
         body: () => ({ mark: r.mark, words: what.value, why: reason.value, ...(own ? { name: name.value } : {}) }) });
     },
     withdraw(r) {
-      const reason = why("Why it is withdrawn");
-      return on(r, { title: "Withdraw it", label: "Withdraw", first: reason, fields: { reason }, shown: [resting(r), field("Why it is withdrawn", reason), el("p", { className: "quiet", textContent: "It no longer counts, stays in the history, and can be put back here." })], body: () => ({ mark: r.mark, why: reason.value }) });
+      const reason = why("Why it is withdrawn"), undone = undoing(r, "withdrawn", "withdrawing it", "that");
+      return on(r, { title: "Withdraw it", label: "Withdraw", first: reason, fields: { reason, ...undone.fields }, shown: [resting(r), field("Why it is withdrawn", reason), undone.shown, el("p", { className: "quiet", textContent: "It no longer counts, stays in the history, and can be put back here." })], body: () => ({ mark: r.mark, why: reason.value, ...undone.said() }) });
     },
     replace(r) {
-      const what = area({ rows: 4 }), reason = why("Why");
-      return on(r, { title: "Replace it with a new one", label: "Replace", first: what, fields: { what, reason }, shown: [resting(r), field("What is decided instead", what), field("Why", reason)], body: () => ({ mark: r.mark, words: what.value, why: reason.value }) });
+      const what = area({ rows: 4 }), reason = why("Why"), undone = undoing(r, "replaced", "the new decision", "it");
+      return on(r, { title: "Replace it with a new one", label: "Replace", first: what, fields: { what, reason, ...undone.fields }, shown: [resting(r), field("What is decided instead", what), field("Why", reason), undone.shown], body: () => ({ mark: r.mark, words: what.value, why: reason.value, ...undone.said() }) });
     },
     "put-back"(r) {
       const reason = why("Why");

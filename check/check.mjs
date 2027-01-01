@@ -227,14 +227,15 @@ function wordsFlo2(role) {
   const may = (r) => (role === "viewer" ? [] : r.withdrawn ? ["put-back"] : r.kind === "Question" ? (r.status === "asked" ? ["answer"] : []) : r.sent && r.status === "proposed" ? (role === "owner" ? ["accept", "drop"] : [])
     : r.kind === "Decision" ? [...(r.mine && r.status === "proposed" ? ["answer"] : []), "change", ...(r.status === "accepted" ? ["replace"] : []), "withdraw"] : ["change", "withdraw"]);
   const mark = (r) => JSON.stringify([r.name, r.words, r.status, !!r.withdrawn]);
-  const record = (id) => { const r = all.get(id); return r && { id, kind: r.kind, name: r.name, ...(r.status ? { status: r.status } : {}), ...(r.withdrawn ? { withdrawn: true } : {}), props: { name: r.name, [WORDS[r.kind]]: r.words, rationale: r.why, ...(r.answer ? { answer: r.answer } : {}), status: r.status }, people: [], links_in_all: 0, links: r.by ? [{ type: "OBSOLETES", out: false, id: r.by, kind: "Decision", name: all.get(r.by).name }] : [],
-    ...(may(r).length ? { may: may(r), mark: mark(r) } : {}), ...(r.rests.length ? { rests: r.rests } : {}), ...(r.answered ? { answered: { words: r.answered, by: "Ann", on: "2026-12-29" } } : {}) }; };
+  const asksOf = (r) => (r.kind === "Decision" && r.status === "accepted" && !r.withdrawn && may(r).includes("withdraw") && r.rests.length >= 5 ? r.rests.length : 0);
+  const record = (id) => { const r = all.get(id); return r && { id, kind: r.kind, name: r.name, ...(r.status ? { status: r.status } : {}), ...(r.withdrawn ? { withdrawn: true } : {}), props: { name: r.name, [WORDS[r.kind]]: r.words, rationale: r.why, ...(r.undone ? { if_undone: r.undone } : {}), ...(r.answer ? { answer: r.answer } : {}), status: r.status }, people: [], links_in_all: 0, links: r.by ? [{ type: "OBSOLETES", out: false, id: r.by, kind: "Decision", name: all.get(r.by).name }] : [],
+    ...(may(r).length ? { may: may(r), mark: mark(r) } : {}), ...(r.rests.length ? { rests: r.rests } : {}), ...(asksOf(r) ? { asks_undoing: asksOf(r) } : {}), ...(r.answered ? { answered: { words: r.answered, by: "Ann", on: "2026-12-29" } } : {}) }; };
   const made = (kind, b, status) => { const id = `${kind === "Decision" ? "dec" : "req"}:new${++n}`; put(id, kind, b.words.trim().split("\n")[0], b.words, status, { why: b.why }); return id; };
   const needs = { decide: "why it was decided", change: "why it is changed", withdraw: "why it is withdrawn", replace: "why it is replaced", accept: "why it is accepted", drop: "why it is not taken over" };
   const acts = {
     decide: (b) => made("Decision", b, "accepted"), need: (b) => made("Requirement", b, "proposed"),
     change(b, r) { if (b.name) r.name = b.name; else if (r.name === r.words) r.name = b.words; r.words = b.words; r.why += `\n\nChanged: ${b.why}`; },
-    withdraw(b, r) { r.withdrawn = true; }, replace(b, r) { r.withdrawn = true; r.by = made("Decision", b, "accepted"); }, "put-back"(b, r) { delete r.withdrawn; },
+    withdraw(b, r) { r.withdrawn = true; }, replace(b, r) { r.withdrawn = true; r.by = made("Decision", b, "accepted"); if (b.if_undone) all.get(r.by).undone = JSON.stringify(b.if_undone); }, "put-back"(b, r) { delete r.withdrawn; },
     answer(b, r) { if (r.kind === "Question") { r.status = "answered"; r.answer = b.words; } else r.answered = b.words; }, accept(b, r) { r.status = "accepted"; }, drop(b, r) { r.status = "dropped"; },
   };
   window.asked = []; window.sent = []; window.next = "";
@@ -251,6 +252,8 @@ function wordsFlo2(role) {
       if (!done.has(b.save)) {
         if (b.words !== undefined && !b.words.trim()) return answer(400, { error: "Say what it is." });
         if (needs[act] && !b.why.trim()) return answer(400, { error: `Say ${needs[act]}.` });
+        const u = b.if_undone;
+        if (r && ["withdraw", "replace"].includes(act) && asksOf(r) && !(u?.rather_not_say || u?.undoing_costs?.trim() || u?.if_right?.trim() || typeof u?.capped === "boolean")) return answer(400, { error: "Say what undoing this would cost, or tick that you would rather not say." });
         const before = structuredClone([...all]), id = acts[act](b, r) ?? b.id; undo.set(b.save, { id, before }); done.set(b.save, id);
       }
       if (what === "lost") throw new TypeError("the connection was lost");
@@ -428,12 +431,20 @@ const parts = {
     check("what is sent is what was typed, with the words it was read with", plain((({ act, id, words, why, name, mark }) => [act, id, words, why, name, JSON.parse(mark)[1]])(await sent())) === plain(["change", "dec:tin", "The tank is made of zinc.", "Tin rusts.", "Tin", "The tank is made of tin."]), plain(await sent()));
     check("the new words stand there at once", /made of zinc/.test(await says()) && /Changed: Tin rusts/.test(await says()), await says());
     await press("Withdraw"); check("what rests on it is said before it is withdrawn", /These rest on it/.test(await part()));
-    await write("Why it is withdrawn", "It is bought."); await press("Withdraw"); await closed();
+    const unsaid = () => page.locator("form.entering label", { hasText: "I would rather not say" }).locator("input"), costs = "turns out wrong, what would undoing";
+    check("where much rests on it, what undoing it would cost is asked, and nothing is answered for them", /10 things rest on this decision\. So before it is withdrawn/.test(await part()) && (await field(costs).inputValue()) === "" && !(await unsaid().isChecked()), await part());
+    await write("Why it is withdrawn", "It is bought."); await press("Withdraw");
+    check("with nothing said it is not saved, and why stays typed", await wait("Say what undoing this would cost, or tick") && (await field("Why it is withdrawn").inputValue()) === "It is bought." && !/withdrawn/.test((await says()).split("\n")[2] ?? ""), await part());
+    await unsaid().click(); check("not saying is theirs to tick, and then nothing more is asked", !(await field(costs).isVisible()));
+    await b.shot("13-rather-not"); await press("Withdraw"); await closed(); check("that is what is sent", plain((await sent()).if_undone) === plain({ rather_not_say: true }), plain(await sent()));
     check("withdrawn, it says so and can be put back", /Decision · withdrawn/.test(await says()) && (await buttons()) === "Put back", await says());
     check("and it leaves the list", await b.until("![...document.querySelectorAll('#rows .record')].some((e)=>/^Tin/.test(e.innerText))"), await rows());
     await press("Put back"); await press("Put back"); await closed();
     check("put back, it counts again, and no reason was asked", !/withdrawn/.test((await says()).split("\n")[2] ?? "") && (await buttons()).startsWith("Change") && (await sent()).why === "", await says());
-    await press("Replace with a new one"); await write("What is decided instead", "The tank is bought."); await write("Why", "Time."); await press("Replace"); await closed();
+    await press("Replace with a new one"); await write("What is decided instead", "The tank is bought."); await write("Why", "Time.");
+    await field(costs).click(); await b.type("Two weeks of soldering."); await page.locator("form.entering label", { hasText: "Is there a limit" }).locator("select").selectOption("no"); await b.shot("13-undoing");
+    await press("Replace"); await closed();
+    check("it is sent in their words", plain((await sent()).if_undone) === plain({ undoing_costs: "Two weeks of soldering.", if_right: "", capped: false }), plain(await sent()));
     check("replaced, the new one stands beside it and in the list", /Withdrawn by\s+The tank is bought\./.test(await says()) && await b.until("[...document.querySelectorAll('#rows .record')].some((e)=>/^The tank is bought/.test(e.innerText))"), await says());
     check("what was entered is listed, the last first", (await part()).match(/Said: [\w-]+/g)?.join() === "Said: replace,Said: put-back,Said: withdraw,Said: change", await part());
     await press("Take back"); await b.until("(document.querySelector('#entering').innerText.match(/Said: /g)||[]).length===3");
@@ -480,6 +491,11 @@ const parts = {
     await b.reload(); await b.until("document.querySelector('form.entering h3')"); check("what was typed is there again after signing in", (await field("What it says").inputValue()) === "Half a sen", await part());
     await b.button("Cancel"); await b.run("[...document.querySelectorAll('#tabs button')].find((x)=>/^Decisions/.test(x.textContent)).click()"); await press("Add a decision"); await write("What is decided", "Half"); await b.run("next='signed out'"); await press("Save"); await wait("you are not signed in");
     await b.reload(); await b.until("document.querySelector('#added form')"); check("and so is a new one", (await field("What is decided").inputValue()) === "Half"); await b.button("Cancel");
+    await open("dec:tin"); await press("Replace with a new one"); await write("What is decided instead", "Bought."); await write("Why", "Time."); await write(costs, "Two weeks."); await page.locator("form.entering select").selectOption("no"); await b.run("next='signed out'"); await press("Replace"); await wait("you are not signed in");
+    await b.reload(); await b.until("document.querySelector('form.entering h3')"); const kept = async () => [await field(costs).inputValue(), await page.locator("form.entering select").inputValue(), await unsaid().isChecked()];
+    check("and what was said of undoing it", plain(await kept()) === plain(["Two weeks.", "no", false]), plain(await kept()));
+    await unsaid().click(); await b.run("next='signed out'"); await press("Replace"); await wait("you are not signed in"); await b.reload(); await b.until("document.querySelector('form.entering h3')");
+    check("and that they would rather not", (await kept())[2] && !(await field(costs).isVisible()), plain(await kept())); await b.button("Cancel");
     check("no id is on show", !/\b(req|dec|con|cmp|q):\w/.test(await b.run("document.body.innerText")));
 
     await open("dec:lid", "Decision", "viewer"); check("who may only view it sees no buttons", !(await b.run("document.querySelector('#entering')")) && !(await b.run("document.querySelector('#added').childElementCount")), await says());
@@ -490,6 +506,8 @@ const parts = {
       await b.tap(await b.middle("#entering textarea")); await b.type("Mesh."); await b.shot("13-answer-phone"); check("on a phone the box has the width", await fits());
       await b.tap(await b.middle("#entering .main")); check("and a tap answers", await wait("It stays open until a chat settles it"));
       await b.press("#to-list"); await b.run("document.querySelector('#added button').click()"); await b.type("In the shade."); await b.shot("13-added-phone"); check("a new one is typed above the list there too", await fits() && (await b.run("document.querySelector('#added textarea').value")) === "In the shade.");
+      await open("dec:tin", "Decision", "owner", { width: 390, height: 780, scale: 3, phone: true }); await press("Replace with a new one"); await b.tap(await b.middle("form.entering label:has(select)")); await b.shot("13-undoing-phone");
+      check("and so is what undoing it would cost", await fits() && (await b.run("[...document.querySelectorAll('form.entering :is(select,.tick)')].every((x)=>x.getBoundingClientRect().right<=innerWidth)")));
     }
     check("only what was refused on purpose is an error", b.troubles.every((t) => /40[049]/.test(t)), b.troubles.join(" | "));
   },

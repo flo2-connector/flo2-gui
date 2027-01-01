@@ -6,6 +6,7 @@
 //   FLO2           a checkout of flo2 with its packages installed
 //   DATABASE_URL   an empty Postgres 17 with flo2's migrations run
 //   REFLOW2_BIN, CORE_BIN   the two engines' programs
+//   CORE_ASKS      set where flo2-core is 0.8.0 or later, which has a person asked what undoing a decision would cost
 //   LARGE          if set, the exported file of a large design, opened too
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -202,6 +203,15 @@ try {
       check(`${on}: a decision says something else, and why`, (await shut()) && /made of glass/.test(await says()) && (await words("Decision")).some((x) => x.decision === "The pot is made of glass." && x.status === "accepted" && x.rationale.includes("So that one sees the coffee.")), await says());
       await button("Withdraw"); await put("Why it is withdrawn", "It is bought."); await button("Withdraw"); check(`${on}: withdrawn, it no longer counts`, (await shut()) && /Decision · withdrawn/.test(await says()), await says());
       await button("Take back"); check(`${on}: and taken back, it does again`, await b.until("!/withdrawn/.test(document.querySelector('#panel h2 + *').innerText)"), await says());
+      /* One that much rests on: where the engine has a person asked what undoing it would cost, the page asks, and what they say is kept with the new one. */
+      const isAsked = on === "flo2-core" && !!process.env.CORE_ASKS;
+      for (let i = 0; i < 5; i++) { await use0("add_decision", { id: `dec:on-steel-${i}`, name: `Rests on the pot, ${i}`, kind: "choice", decision: `The pot's part ${i} fits it.`, rationale: "It is that pot.", status: "accepted" }); await use0("create_edge", { edge_type: "DEPENDS_ON", from_type: "Decision", from_id: `dec:on-steel-${i}`, to_type: "Decision", to_id: "dec:pot" }); }
+      await words2.reload(); await at2("Steel"); await button("Replace with a new one"); await put("What is decided instead", "The pot is made of copper."); await put("Why", "It heats evenly.");
+      check(`${on}: ${isAsked ? "what undoing it would cost is asked" : "nothing more is asked"}`, /5 things rest on this decision/.test(await says()) === isAsked, await says());
+      if (isAsked) { await button("Replace"); check(`${on}: and without an answer nothing is saved`, (await b.until("document.body.innerText.includes('Say what undoing this would cost')", 30000)) && !(await words("Decision")).some((x) => /copper/.test(x.decision)), await says()); await put("what would undoing it cost", "A new pot, 40 euros."); }
+      await button("Replace"); const copper = (await shut()) && (await words("Decision")).find((x) => x.decision === "The pot is made of copper.");
+      check(`${on}: replaced in one go${isAsked ? ", with their words kept" : ""}`, /Decision · withdrawn/.test(await says()) && copper?.status === "accepted" && (JSON.parse(copper.if_undone ?? "{}").undoing_costs === "A new pot, 40 euros.") === isAsked, JSON.stringify(copper) + await says());
+      await b.shot("13-end-to-end-undoing-" + on); await button("Take back"); check(`${on}: and taken back, the old one counts again`, await b.until("!/withdrawn/.test(document.querySelector('#panel h2 + *').innerText)", 30000), await says());
       await button("Add a decision"); await put("What is decided", "It stands by the window."); await put("Why", "There is a socket."); await button("Save");
       check(`${on}: a new decision counts at once, as this person's`, (await shut()) && (await words("Decision")).some((x) => x.decision === "It stands by the window." && x.status === "accepted"), await b.text("#added"));
       await open("Milk or no milk?"); await at2("Milk or no milk?"); await put("Your answer", "No milk."); await button("Save my answer");

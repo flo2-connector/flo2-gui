@@ -27,15 +27,21 @@ export const HOW = [["test", "Tried it out"], ["measurement", "Measured it"], ["
 export const resultOf = ({ status, on, out }, day) => [status ? STATUS[status] ?? plain(status) : "no result yet", on && /^\d{4}-\d\d-\d\d/.test(on) ? day(`${on.slice(0, 10)}T12:00`) : "", out ? `“${out.length > 200 ? `${out.slice(0, 200).trimEnd()}…` : out}”` : ""].filter(Boolean).join(" · ");
 
 /* The texts of a record in the order they are read; the first is what it says, and stands without a heading. */
-const TEXTS = [["statement"], ["decision"], ["description"], ["purpose"], ["summary"], ["intent"], ["objective", "What it is to reach"], ["chose", "What was chosen"], ["answer", "The answer"], ["findings", "What came out"], ["rationale", "Why"],
+const TEXTS = [["statement"], ["decision"], ["description"], ["purpose"], ["summary"], ["intent"], ["objective", "What it is to reach"], ["chose", "What was chosen"], ["answer", "The answer"], ["findings", "What came out"], ["rationale", "Why"], ["if_undone", "If it is undone"],
   ["alternatives", "What else was looked at"], ["value", "Value"], ["spec", "Details"], ["evidence", "What it rests on"], ["context_setter", "What it is about"], ["source", "Where it comes from"]];
 /* The engine's bookkeeping, and what is shown elsewhere. */
 const NOT_TEXT = new Set(["name", "title", "status", "provenance", "distinct_from", "no_relation_note", "subject", "graph_id", "gap_id", "prompt_id", "target_id", "target_type", "content_ref", "source_fragment_id"]);
 const BOOKKEEPING = /checksum|hash|^mirror|_id$/, AN_ID = /^([0-9a-z]+:)?[a-z]+:\S+$/;
 const asText = (v) => (Array.isArray(v) ? v : [v]).filter((x) => x !== "" && x != null && !(typeof x === "string" && AN_ID.test(x))).map((x) => (x === true ? "yes" : x === false ? "no" : typeof x === "object" ? JSON.stringify(x) : String(x))).join(", ");
+/* What a person said of undoing a decision, which the engine keeps as a JSON text. */
+function undoneInWords(text) {
+  let is; try { is = JSON.parse(text); } catch { return text; }
+  if (is?.rather_not_say) return "They would rather not say.";
+  return [is?.undoing_costs && `Undoing it would cost: ${is.undoing_costs}`, is?.capped === true ? "There is a limit to that cost." : is?.capped === false ? "That cost could keep growing." : "", is?.if_right && `If it is right: ${is.if_right}`].filter(Boolean).join("\n") || text;
+}
 /* { says, texts: [[heading, text]], others: [[heading, text]] } */
 export function textsOf({ kind, name, props }) {
-  const found = TEXTS.map(([key, heading]) => [key, heading, asText(props[key])]).filter(([, , t]) => t.trim() && t !== name);
+  const found = TEXTS.map(([key, heading]) => [key, heading, key === "if_undone" && typeof props[key] === "string" ? undoneInWords(props[key]) : asText(props[key])]).filter(([, , t]) => t.trim() && t !== name);
   const [first, ...rest] = found, known = new Set(TEXTS.map(([k]) => k)), head = (key) => key[0].toUpperCase() + plain(key).slice(1);
   return {
     says: first?.[1] ? "" : first?.[2] ?? "",
