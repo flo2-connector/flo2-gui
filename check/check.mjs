@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { glb, packed, pictured, stl, threeMf } from "./shape-files.mjs";
+import { storySite } from "./story-site.mjs";
 
 const wire = (id, from, to, more = {}) => ({ id, from, to, name: "", text: "", flow: "forward", offers: "from", ...more });
 const box = (id, x, y, more = {}) => ({ id, kind: "part", name: id, text: "", x, y, inside: { boxes: [], wires: [] }, ...more });
@@ -17,6 +18,34 @@ const IN = "design.top.boxes[0].inside";
 const does = (id, words, name) => ({ id, ...(name === undefined ? {} : { name }), words });
 const part = (id, x, y, { text = "", purpose = text, does = [], ...more } = {}) => box(id, x, y, { text, purpose, does, ...more });
 const iface = (id, from, to, more = {}) => ({ ...wire(id, from, to), about: "", details: "", way: "from", ...more });
+
+/* A story of a site that keeps one (story-site.mjs), as its page changes it, and what the checks ask of that page. */
+const island = () => ({
+  name: "The Skerry Light", once: {}, next: [], sent: [], arcs: [{ id: "one", name: "Winter" }, { id: "two", name: "The lamp" }], periods: [{ id: "p1", name: "Twenty years before" }, { id: "p2", name: "Ten years before" }, { id: "p3", name: "This winter" }, { id: "p4", name: "The night" }, { id: "p5", name: "Before dawn" }],
+  events: [["promise", "The promise", "Twenty years before"], ["dark", "The lamp is put out", "Ten years before"], ["wreck", "The wreck", "Ten years before"], ["letter", "Ida hides the letter", "Ten years before", true], ["leaving", "Wren leaves", "Ten years before"], ["return", "Wren comes home", "This winter", true], ["storm", "The storm", "This winter"], ["found", "Wren finds the letter", "The night", true], ["lit", "The lamp is lit", "Before dawn"]].map(([id, name, when, told]) => ({ id, name, when, ...(told ? { told } : {}) })),
+  chapters: [["c1", "A light in winter", "one", ["return"], []], ["c2", "What the village says", "one", [], [{ event: "wreck", mark: "misdirection" }, { event: "leaving" }]], ["c3", "Storm warning", "one", [], []], ["c4", "The locked room", "one", ["found", "letter"], [{ event: "letter", mark: "reveal" }]], ["c5", "The dark lamp", "two", [], [{ event: "dark" }]], ["c6", "Skerry light", "two", [], [{ event: "lit", mark: "payoff" }]]].map(([id, name, arc, told, list]) => ({ id, name, arc, told, list })),
+});
+function changingAt(b) {
+  const at = {
+    /* Run in the page: the site, and the page's own way of changing a story of it. */
+    again: () => b.run(`(async()=>{const { changeStory } = await import("/story-changing.js");const kept={get:()=>JSON.parse(localStorage.getItem("check-site")),set:(s)=>localStorage.setItem("check-site",JSON.stringify(s))},it=(${storySite})(kept);
+      window.site={get state(){return kept.get()},change(work){const s=kept.get();work(s);kept.set(s)},next(what){this.change((s)=>s.next.push(what))}};
+      const draft={read:()=>JSON.parse(localStorage.getItem("check-draft")),write:(d)=>d?localStorage.setItem("check-draft",JSON.stringify(d)):localStorage.removeItem("check-draft")};
+      page.close();for(const s of document.querySelectorAll(".tools select"))s.remove();const $=(i)=>document.getElementById(i),which=document.createElement("select"),tools=document.createElement("div");tools.className="tools";document.querySelector(".tools").before(tools);document.querySelector(".tools:last-of-type").prepend(which);
+      $("canvas").replaceWith($("canvas").cloneNode());window.changing=changeStory(await it.read(),{place:{...it,draft},tools,which,canvas:$("canvas"),stage:$("stage"),panel:$("panel"),rule:"If this is true, use made-up names for real people.",done(){window.stopped=true}});
+      window.page={get design(){return changing.shown},get drawing(){return changing.drawing},close(){changing.close()}};})()`),
+    async open(story) { await b.open({ story: true }); await b.run(`localStorage.setItem("check-site",${JSON.stringify(JSON.stringify(story))});localStorage.removeItem("check-draft")`); await at.again(); await sleep(200); },
+    says: () => b.text("#panel"), told: () => b.text(".tools [role=status]"), mode: () => b.run("changing.mode"),
+    is: (mode) => b.until(`changing.mode===${JSON.stringify(mode)}`).then(() => sleep(100)),
+    has: (words) => b.run(`[...document.querySelectorAll("button")].some((x)=>x.textContent===${JSON.stringify(words)})`), off: (words) => b.run(`[...document.querySelectorAll(".tools button")].find((x)=>x.textContent===${JSON.stringify(words)}).disabled`),
+    save: async () => { await b.run("document.querySelector('#panel button.main').id='check-save'"); await b.press("#check-save"); },
+    box: (id) => b.run(`page.design.top.boxes.find((x)=>x.id===${JSON.stringify(id)})`), wire: (from, to) => b.run(`page.design.top.wires.find((w)=>w.from===${JSON.stringify(from)}&&w.to===${JSON.stringify(to)})`),
+    list: (id) => b.run(`changing.story.chapters.find((c)=>c.id===${JSON.stringify(id)}).list`), order: () => b.run("changing.story.arcs.map((a)=>changing.story.chapters.filter((c)=>c.arc.id===a.id).map((c)=>c.id))"),
+    near: async (id) => { await b.run(`page.drawing.bringIn(${JSON.stringify(id)})`); return b.where(id); }, // a story wider than the picture is moved along to it, as a person does
+    choose: async (id, value) => { await b.run(`(()=>{const s=document.getElementById(${JSON.stringify(id)});s.focus();s.value=${JSON.stringify(value)};s.dispatchEvent(new Event("change"))})()`); await sleep(150); },
+  };
+  return at;
+}
 
 /* A flo2 that holds one design and takes changes to it, in the page itself, by its own small code and not the page's. It outlives a
    reload. `next` is what goes wrong with the next save: "lost" is written and never answered, any other thing is the answer. */
@@ -1465,7 +1494,7 @@ const parts = {
         { id: "3", name: "High water", arc: { id: "y", name: "" }, tells: [] },
       ],
     };
-    const asks = ["story-view.js", "stories.js", "drawing.js", "elements.js"].map((f) => [f, readFileSync(new URL("../page/" + f, import.meta.url), "utf8")]);
+    const asks = ["story-view.js", "stories.js", "drawing.js", "elements.js", "story-changing.js", "story-changes.js"].map((f) => [f, readFileSync(new URL("../page/" + f, import.meta.url), "utf8")]);
     check("what a story's own site copies needs nothing else of this page", asks.every(([, words]) => [...words.matchAll(/from "\.\/([^"]+)"/g)].every(([, of]) => asks.some(([f]) => f === of)) && !/\bfetch\(|localStorage|import\(/.test(words)));
     await b.open({ story: true });
     check("a short story of no arcs offers no parts to choose", await b.run(which + ".hidden"));
@@ -1508,6 +1537,184 @@ const parts = {
       await b.tap(await b.where("a"));
       check("on a phone too", /Told in/.test(await says()), await says());
     }
+    check("no errors", !b.troubles.length, b.troubles.join(" | "));
+  },
+  /* A story changed on its picture, as a site that keeps one lets a person: what they do and see, and what is saved of it. */
+  async changing(b, check) {
+    const at = changingAt(b); await at.open(island());
+    check("nothing is changed yet, and there is nothing to save", (await at.told()) === "Nothing to save" && (await at.off("Save changes")) && (await at.off("Undo")) && /Nothing is saved until you press Save changes/.test(await at.says()), await at.told());
+    await b.shot("12-changing");
+
+    /* Names. */
+    await b.click(await at.near("c2")); await b.press("#change-name"); await b.run("document.querySelector('#change-name').select()"); await b.type("What they say");
+    check("a chapter is renamed letter by letter, on its box too", (await b.value("#change-name")) === "What they say" && (await at.box("c2")).name === "2. What they say" && /1 change not saved yet/.test(await at.told()), await at.told());
+    await b.key("Enter"); await b.button("Undo");
+    check("undo takes the whole name back", (await at.box("c2")).name === "2. What the village says" && (await b.value("#change-name")) === "What the village says" && (await at.told()) === "Nothing to save", await at.told());
+    await b.button("Redo"); check("and redo brings it again", (await at.box("c2")).name === "2. What they say");
+    await b.press("#change-name"); await b.key("End"); await b.type(" now"); await b.button("Undo");
+    check("undo pressed straight from the field is one press", (await b.value("#change-name")) === "What they say", await b.value("#change-name"));
+
+    /* Chapters moved. */
+    const places = () => b.run("page.design.top.lines.map((l)=>l.ids.map((id)=>{const x=page.design.top.boxes.find((y)=>y.id===id);return [x.x,x.y]}))"), before = await places();
+    const from = await b.where("c1"), to = await b.where("c4"); await b.drag(from, [to[0] + 40, to[1] + 30]);
+    check("a chapter is dragged along its row, and stands in line again", plain(await at.order()) === "[[\"c2\",\"c3\",\"c4\",\"c1\"],[\"c5\",\"c6\"]]" && new Set((await places())[1].map((x) => x[1])).size === 1, plain(await at.order()));
+    check("it stays the one that is picked", plain(await b.run("page.drawing.picked")) === '{"boxes":["c1"]}' && (await b.value("#change-name")) === "A light in winter");
+    await b.button("Undo"); check("undo puts it back", plain(await at.order()) === "[[\"c1\",\"c2\",\"c3\",\"c4\"],[\"c5\",\"c6\"]]");
+    const storm = await b.where("storm"); await b.drag(storm, [storm[0] + 200, storm[1] + 60]);
+    check("an event is not dragged: when it happened is chosen", plain((await places())[0]) === plain(before[0]) && plain(await at.order()) === "[[\"c1\",\"c2\",\"c3\",\"c4\"],[\"c5\",\"c6\"]]", plain(await places()));
+    await b.click(await at.near("c4")); await b.button("Later");
+    check("Later goes on into the next arc, and the button keeps the keyboard", plain(await at.order()) === "[[\"c1\",\"c2\",\"c3\"],[\"c4\",\"c5\",\"c6\"]]" && (await b.run("document.activeElement.id")) === "change-later", plain([await at.order(), await b.run("document.activeElement.id")]));
+    await b.key("Enter"); check("so it can be pressed again from there", plain(await at.order()) === "[[\"c1\",\"c2\",\"c3\"],[\"c5\",\"c4\",\"c6\"]]", plain(await at.order()));
+    await at.choose("change-arc", "one"); check("or put in another arc from a list", plain(await at.order()) === "[[\"c1\",\"c2\",\"c3\",\"c4\"],[\"c5\",\"c6\"]]", plain(await at.order()));
+    await b.button("Undo"); await b.button("Undo"); await b.button("Undo");
+
+    /* What a chapter is to tell. */
+    await b.drag(await b.where("promise", "out"), await b.where("c3"));
+    check("a wire drawn from an event to a chapter plans it there, dashed", (await at.wire("promise", "c3"))?.dashed === true && /Planned here, and not told here yet/.test(await at.says()), await at.says());
+    await b.press("#change-words"); await b.type("Only that there was one."); await at.choose("change-mark", "planted");
+    check("with a few words and what telling it here does", plain(await at.list("c3")) === plain([{ event: "promise", words: "Only that there was one.", mark: "planted" }]) && /only matters later/.test(await at.says()) && (await at.wire("promise", "c3")).mark === "planted", plain(await at.list("c3")));
+    await b.shot("12-changing-wire");
+    await at.choose("change-mark", "\n"); await b.type("the first hint"); await b.key("Enter");
+    check("or a word of their own, which is offered from then on", (await at.list("c3"))[0].mark === "the first hint" && (await b.value("#change-mark")) === "the first hint" && (await b.run("document.querySelector('#change-own-mark').closest('label').hidden")), plain(await at.list("c3")));
+    await b.drag(await b.where("c3", "in"), await b.where("dark"));
+    check("drawn the other way round it is the same", plain((await at.list("c3")).map((x) => x.event)) === '["promise","dark"]' && !(await b.run("page.design.top.wires.some((w)=>w.from==='c3')")));
+    await b.click(await at.near("c3")); await at.choose("change-add", "lit"); await at.choose("change-add", "wreck");
+    check("events are put in from a list too, one after another", plain((await at.list("c3")).map((x) => x.event)) === '["promise","dark","lit","wreck"]' && (await b.run("document.activeElement.id")) === "change-add", plain(await at.list("c3")));
+    await b.press("#change-up-3"); await b.press("#change-down-0");
+    check("their order is changed", plain((await at.list("c3")).map((x) => x.event)) === '["dark","promise","wreck","lit"]' && (await b.run("document.activeElement.id")) === "change-down-1", plain([await at.list("c3"), await b.run("document.activeElement.id")]));
+    await b.press("#change-out-3"); check("and one taken out", plain((await at.list("c3")).map((x) => x.event)) === '["dark","promise","wreck"]');
+    await b.shot("12-changing-chapter");
+
+    /* Events. */
+    await b.button("All that is shown").catch(() => b.button("The whole story")); await b.button("Add an event");
+    check("a new event has the keyboard in its name", (await b.run("document.activeElement.id")) === "change-name" && (await b.value("#change-name")) === "");
+    await b.type("The oil runs out"); await at.choose("change-when", "The night");
+    const row = await b.run("page.design.top.lines[0].ids.map((id)=>page.design.top.boxes.find((x)=>x.id===id).name)");
+    check("and takes its place in its time", row.indexOf("The oil runs out") === row.indexOf("Wren finds the letter") + 1 && row.indexOf("The oil runs out") < row.indexOf("The lamp is lit"), plain(row));
+    await b.click(await at.near("c6")); await b.button("Add a chapter after it"); await b.type("Afterwards");
+    check("a new chapter stands after the one it was added to", (await at.order())[1].length === 3 && (await b.run("page.design.top.boxes.at(-1).name")) === "7. Afterwards", plain(await at.order()));
+    await at.choose("change-add", "new"); await b.type("Ida stays"); await b.key("Enter");
+    check("and an event new to the story is put straight into it", (await b.run("changing.story.chapters.at(-1).list.length")) === 1 && (await b.run("changing.story.events.at(-1).name")) === "Ida stays");
+
+    /* What stays. The story is wider than the picture by now, and went along to what was just made. */
+    await b.click(await at.near("c1"));
+    check("a chapter something is told in stays, and that is said", /Something is told in it, so it stays/.test(await at.says()) && !(await at.has("Take this chapter out")), await at.says());
+    await b.run("page.drawing.focus()"); await b.key("Delete"); check("the Delete key takes no way round that", (await at.box("c1")) !== undefined);
+    await b.click(await at.near("return"));
+    check("so does an event that is told, and its time where the telling says it", /told already, so it stays/.test(await at.says()) && /What was told says when this happened/.test(await at.says()) && !(await b.run("!!document.querySelector('#change-when')")), await at.says());
+    await b.click(await at.near("return>c1#0"));
+    check("a wire that was told is not taken away", /What was told is not changed here/.test(await at.says()) && !(await at.has("Take it out of this chapter")), await at.says());
+    await b.click(await at.near("leaving")); await b.button("Take this event out");
+    check("an event nothing rests on goes, and out of every list with it", !(await at.box("leaving")) && !(await b.run("changing.story.chapters.some((c)=>c.list.some((x)=>x.event==='leaving'))")));
+    await b.button("Undo"); check("and comes back with undo, in its lists", (await at.box("leaving")) && (await b.run("changing.story.chapters.some((c)=>c.list.some((x)=>x.event==='leaving'))")));
+
+    /* All of it, saved. */
+    await b.click(await at.near("c5")); await b.button("Take this chapter out");
+    const words = await at.says(), was = await b.run("JSON.stringify(changing.story)");
+    check("what was changed is listed in words", ["Renamed “What the village says” to “What they say”", "Added the chapter “Afterwards”", "Took out the chapter “The dark lamp”", "Added the event “The oil runs out”", "Changed what “Storm warning” is to tell"].every((x) => words.includes(x)), words);
+    await b.shot("12-changing-all"); await b.button("Save changes"); await at.is("change");
+    const site = await b.run("site.state"), now = JSON.parse(was);
+    check("all of it is saved in one call", site.sent.length === 1 && /Saved\. Your next chat is told/.test(await at.says()) && (await at.told()) === "Nothing to save", plain([site.sent.length, await at.says()]));
+    check("as it stood on the page", plain(site.chapters.map((c) => [c.name, c.arc, c.list.length])) === plain(now.chapters.map((c) => [c.name, c.arc.id, c.list.length])) && site.events.find((e) => e.name === "The oil runs out").when === "The night" && site.chapters.at(-1).list[0].event === site.events.find((e) => e.name === "Ida stays").id, plain(site.chapters));
+    check("nothing told was touched", plain(site.chapters.filter((c) => c.told.length).map((c) => [c.id, c.told])) === '[["c1",["return"]],["c4",["found","letter"]]]', plain(site.chapters));
+    check("undo does not lead behind a save, and nothing is kept in the browser any more", (await at.off("Undo")) && (await b.run("localStorage.getItem('check-draft')")) === null);
+
+    /* A name is missing, or is like one that is there. */
+    await b.button("Add a chapter"); await b.button("Save changes");
+    check("a thing with no name is not sent: the page asks for one", (await b.run("site.state.sent.length")) === 1 && /Give it a name first/.test(await at.says()) && (await b.run("document.activeElement.id")) === "change-name", await at.says());
+    await b.button("Undo"); await b.button("The whole story").catch(() => 0); await b.button("Add an event"); await b.type("promise"); await b.button("Save changes"); await at.is("alike");
+    check("a name like another event's is asked about", /“promise” is like an event this story has already/.test(await at.says()) && (await at.has("It is “The promise”")) && (await at.has("It is another event")), await at.says());
+    await b.shot("12-changing-alike"); const many = await b.run("site.state.events.length");
+    await b.button("It is another event"); await at.is("change");
+    check("another event is another event", (await b.run("site.state.events.length")) === many + 1);
+    await b.click(await at.near("c1")); await at.choose("change-add", "new"); await b.type("wreck"); await b.button("Save changes"); await at.is("alike"); await b.button("It is “The wreck”"); await at.is("change");
+    check("one that is there already is used in its place", (await b.run("site.state.events.length")) === many + 1 && plain(await b.run("site.state.chapters.find((c)=>c.id==='c1').list.map((x)=>x.event)")) === '["wreck"]', plain(await b.run("site.state.chapters[0]")));
+    const sent = await b.run("site.state.sent.length"); check("each save has a word of its own", (await b.run("new Set(site.state.sent.map((s)=>s.once)).size")) === sent && sent === 5, sent);
+
+    /* By keys, and words that are not words. */
+    await b.run("page.drawing.pick(null)"); await b.click(await at.near("c1")); await b.button("Later"); await b.run("page.drawing.focus()"); await b.key("z", 2);
+    check("Ctrl+Z is undo beside the fields", (await at.order())[0][0] === "c1"); await b.key("z", 10); check("and with Shift, redo", (await at.order())[0][0] !== "c1"); await b.key("z", 2);
+    await b.click(await at.near("c1")); await b.run("document.querySelector('#change-name').select()"); await b.press("#change-name"); await b.key("a", 2); await b.type("<img src=x onerror=changing.broken=1>"); await b.key("Enter"); await b.run("page.drawing.pick(null)"); await b.click(await at.near("wreck"));
+    check("words are shown as words", !(await b.run("changing.broken")) && (await b.run("document.querySelectorAll('#panel img').length")) === 0);
+    await b.button("Stop changing");
+    check("leaving keeps what was not saved for the next time", (await b.run("window.stopped")) === true && JSON.parse(await b.run("localStorage.getItem('check-draft')")).changes.chapters.names.length === 1);
+    check("nothing was asked of any address", !b.requests.some((r) => /\/api\/|clerk/.test(r)), b.requests.join()); check("no errors", !b.troubles.length, b.troubles.join(" | "));
+
+    /* A story that grows: the picture was all in sight and is so still, until the person moves it; and what is gone to is in sight always. */
+    const outOfSight = () => b.run("(()=>{const r=document.getElementById('canvas').getBoundingClientRect();return page.design.top.boxes.filter((x)=>{const [a,c]=page.drawing.where(x.id);return a<r.left+10||a>r.right-10||c<r.top+10||c>r.bottom-10}).map((x)=>x.name)})()");
+    await at.open({ ...island(), chapters: island().chapters.slice(0, 2), events: island().events.filter((e) => ["wreck", "leaving", "return"].includes(e.id)) }); check("a short story is all in sight", !(await outOfSight()).length, plain(await outOfSight()));
+    for (const name of ["Third", "Fourth", "Fifth"]) { await b.button("Add a chapter"); await b.type(name); await b.button("The whole story"); }
+    check("and so it is with three chapters more", (await b.run("page.design.top.boxes.length")) >= 7 && !(await outOfSight()).length, plain(await outOfSight())); await b.shot("12-changing-grown");
+    const [, low] = await b.where("c1"); await b.drag([900, low - 150], [250, low - 150]); const moved = await outOfSight(); check("moved aside by the person, it stays aside", moved.length > 0, plain(moved));
+    await b.button("Add an event"); await b.type("Late"); check("but for what was just made, which is in sight", !(await outOfSight()).includes("Late") && (await outOfSight()).length > 0, plain(await outOfSight()));
+
+    check("the first chapter is not", (await outOfSight()).includes("1. A light in winter")); await b.button("The whole story"); await b.button("1. A light in winter");
+    check("until it is gone to in the list", !(await outOfSight()).includes("1. A light in winter"), plain(await outOfSight()));
+
+    /* As long as the longest there is. */
+    const long = { ...island(), arcs: Array.from({ length: 8 }, (_, i) => ({ id: `r${i}`, name: `Arc ${i}` })), periods: Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, name: `Year ${i}` })), events: Array.from({ length: 720 }, (_, i) => ({ id: `e${i}`, name: `Event ${i}`, when: `Year ${i % 30}` })),
+      chapters: Array.from({ length: 40 }, (_, c) => ({ id: `c${c}`, name: `Chapter ${c}`, arc: `r${c / 5 | 0}`, told: [], list: Array.from({ length: 18 }, (_, i) => ({ event: `e${(c * 18 + i * 7) % 720}` })) })) };
+    await at.open(long); await b.run("(()=>{const s=document.querySelector('.tools select');s.value='chapter:c7';s.dispatchEvent(new Event('change'))})()"); await b.click(await at.near("c7"));
+    const [ms, middle] = await b.run(`(async()=>{const f=document.querySelector('#change-name'),t=[];f.focus();for(let i=0;i<30;i++){const a=performance.now();f.value+='x';f.dispatchEvent(new Event('input'));t.push(performance.now()-a);await new Promise(r=>setTimeout(r,5))}t.sort((a,b)=>a-b);return [t[0],t[15]]})()`);
+    /* The quickest of thirty is what the page itself takes; the middle one is as slow as the computer is busy. */
+    check("a story of 760 boxes: a letter is taken in under 50 ms", ms < 50, `${ms.toFixed(1)} ms`); console.log(`   a letter in a story of 760 boxes: ${ms.toFixed(1)} ms, the middle of thirty ${middle.toFixed(1)} ms`);
+    await b.button("Later"); await b.button("Add a chapter after it"); await b.type("Another"); await b.button("Save changes"); await at.is("change");
+    check("and it is saved the same", (await b.run("site.state.chapters.length")) === 41 && (await b.run("site.state.chapters.filter((c)=>c.arc==='r1').map((c)=>c.id).indexOf('c7')")) === 3, plain(await b.run("site.state.chapters.filter((c)=>c.arc==='r1').map((c)=>c.name)")));
+  },
+  /* Somebody else changes the same story, the connection goes, and the site says no. */
+  async changed(b, check) {
+    const at = changingAt(b); await at.open(island());
+    const rename = async (id, name) => { await b.click(await at.near(id)); await b.press("#change-name"); await b.key("a", 2); await b.type(name); await b.key("Enter"); }, other = (work) => b.run(`site.change(${work})`), state = () => b.run("site.state"), nameOf = async (id) => { const s = await state(); return [...s.chapters, ...s.events].find((x) => x.id === id)?.name; };
+
+    await rename("c2", "Mine"); await other("(s)=>{s.chapters.find((c)=>c.id==='c3').name='Theirs'}"); await b.button("Save changes"); await at.is("change");
+    check("somebody else changed another thing, which no mark holds against it", (await nameOf("c2")) === "Mine" && (await nameOf("c3")) === "Theirs" && (await at.box("c3")).name === "3. Theirs", plain(await state()));
+    await b.click(await at.near("c3")); await b.button("Later"); await other("(s)=>{s.chapters.push(s.chapters.splice(0,1)[0]);s.chapters.at(-1).arc='two'}"); await b.button("Save changes"); await at.is("asking");
+    check("both changed the order: nothing is saved, and both are shown", /Changed elsewhere meanwhile/.test(await at.says()) && /The order of the chapters/.test(await at.says()) && (await at.off("Undo")) && (await b.run("site.state.chapters.at(-1).id")) === "c1", await at.says());
+    check("the save waits until it is said which stands", await b.run("[...document.querySelectorAll('#panel button')].at(-1).disabled")); await b.shot("13-changed-order");
+    await b.press("#panel .stands input"); await at.save(); await at.is("change");
+    check("the person's stands on their word", plain((await state()).chapters.filter((c) => c.arc === "one").map((c) => c.id)) === '["c1","c2","c4","c3"]', plain((await state()).chapters.map((c) => [c.id, c.arc])));
+
+    await rename("wreck", "The sinking"); await b.click(await at.near("promise")); await at.choose("change-when", "The night"); await other("(s)=>{s.events.find((e)=>e.id==='wreck').name='The ferry strikes';s.events=s.events.filter((e)=>e.id!=='promise');for(const c of s.chapters)c.list=c.list.filter((x)=>x.event!=='promise')}");
+    await b.button("Save changes"); await at.is("asking");
+    check("the same name changed by both is asked, and what is gone is said", /The name of/.test(await at.says()) && /The sinking/.test(await at.says()) && /The ferry strikes/.test(await at.says()) && /“The promise” is no longer in the story/.test(await at.says()), await at.says());
+    await b.shot("13-changed-name"); await b.click(await b.run("(()=>{const r=document.querySelectorAll('#panel .stands input')[1];r.scrollIntoView({block:'nearest'});const q=r.getBoundingClientRect();return [q.x+q.width/2,q.y+q.height/2]})()")); const many = (await state()).sent.length; await at.save();
+    check("theirs stands, and nothing more is sent for it", (await at.mode()) === "change" && (await nameOf("wreck")) === "The ferry strikes" && (await state()).sent.length === many && /nothing is left to save/.test(await at.says()), await at.says());
+    await b.click(await at.near("c6")); await at.choose("change-add", "leaving"); await other("(s)=>{s.chapters.find((c)=>c.id==='c6').list=[{event:'dark',mark:'reveal'}]}"); await b.button("Save changes"); await at.is("asking");
+    check("two lists of one chapter are shown row by row", /What “Skerry light” is to tell/.test(await at.says()) && (await b.run("[...document.querySelectorAll('#panel .stands')].map((x)=>x.querySelectorAll('li').length).join()")) === "2,1", await at.says());
+    await b.reload(); await at.again(); check("closed before it was said, it is asked again", (await at.mode()) === "asking" && /What “Skerry light” is to tell/.test(await at.says()), await at.says());
+    await b.press("#panel .stands input"); await at.save(); await at.is("change"); check("and saved then", plain((await state()).chapters.find((c) => c.id === "c6").list.map((x) => x.event)) === '["lit","leaving"]', plain((await state()).chapters));
+
+    await b.click(await at.near("c3")); await at.choose("change-add", "storm"); await other("(s)=>{s.events=s.events.filter((e)=>e.id!=='storm')}"); await b.button("Save changes"); await at.is("change");
+    check("an event listed here and taken out there: that is said, and the page is as the story is now", /“The storm” is no longer in the story/.test(await at.says()) && !(await at.box("storm")) && (await at.told()) === "Nothing to save", await at.says());
+
+    /* The connection. */
+    await rename("c4", "Lost"); await b.run("site.next('lost')"); await b.button("Save changes"); await at.is("unknown");
+    check("a save that was never answered may have arrived, and that is said", /may have arrived, or it may not/.test(await at.says()) && /Renamed “The locked room” to “Lost”/.test(await at.says()) && (await at.off("Undo")) && (await at.off("Save changes")), await at.says()); await b.shot("13-changed-unknown");
+    await b.click(await at.near("c4")); check("until then nothing is changed", !(await b.run("!!document.querySelector('#change-name')"))); const order = plain(await at.order()), c4 = await b.where("c4"); await b.drag(c4, [c4[0] - 400, c4[1]]); check("nor moved", plain(await at.order()) === order);
+    await b.click(await at.near("c4")); await b.button("The whole story"); await b.button("Send it again"); await at.is("change"); let sent = (await state()).sent;
+    check("sent again it is the same save, made once", sent.at(-1).once === sent.at(-2).once && plain(sent.at(-1)) === plain(sent.at(-2)) && (await nameOf("c4")) === "Lost" && /Saved\./.test(await at.says()));
+    await b.button("Add an event"); await b.type("The boat turns"); await b.run("site.next('lost')"); await b.button("Save changes"); await at.is("unknown"); await b.reload(); await at.again();
+    check("the page closed meanwhile: the next one knows", (await at.mode()) === "unknown" && /This page was closed before your last save was answered/.test(await at.says()) && /Added the event “The boat turns”/.test(await at.says()), await at.says());
+    /* Closed while the save is on its way, before anything is known of it. */
+    await b.button("Send it again"); await at.is("change"); await rename("c6", "On its way"); await b.run("site.next('never')"); await b.button("Save changes"); await at.is("saving"); await b.reload(); await at.again();
+    check("the page closed while it saves: the next one knows that too", (await at.mode()) === "unknown" && /This page was closed before your last save was answered/.test(await at.says()) && /“On its way”/.test(await at.says()), await at.says());
+    await b.button("Send it again"); await at.is("change"); check("and it is made once", (await nameOf("c6")) === "On its way" && (await state()).sent.at(-1).once === (await state()).sent.at(-2).once);
+    await b.button("Add an event"); await b.type("The tide turns"); await b.run("site.next('lost')"); await b.button("Save changes"); await at.is("unknown");
+    await b.run("site.next('out')"); await b.button("Send it again"); await at.is("unknown"); check("a sign-in that ended says nothing of the save before it", /sign-in here has ended/.test(await at.says()) && (await at.has("Sign in again")) && (await at.has("Send it again")), await at.says());
+    await b.button("Send it again"); await at.is("change"); check("and it is there once", (await state()).events.filter((e) => e.name === "The boat turns").length === 1);
+    await rename("c4", "Cut"); await b.run("site.next('cut')"); await b.button("Save changes"); await at.is("unknown"); await other("(s)=>{s.chapters.find((c)=>c.id==='c4').name='Theirs meanwhile'}"); await b.button("Send it again"); await at.is("asking");
+    check("one that never arrived, and somebody was there before: it is asked", /Theirs meanwhile/.test(await at.says()) && (await nameOf("c4")) === "Theirs meanwhile", await at.says()); await b.press("#panel .stands input"); await at.save(); await at.is("change"); check("and saved on their word", (await nameOf("c4")) === "Cut");
+
+    /* No. */
+    await rename("c4", "Out"); await b.run("site.next('out')"); await b.button("Save changes"); await b.until("/has ended/.test(document.querySelector('#panel').textContent)");
+    check("a sign-in that has ended: nothing is saved, nothing is lost, and there is the way back in", (await at.mode()) === "change" && /1 change not saved yet/.test(await at.told()) && (await at.has("Sign in again")), await at.says());
+    await b.button("Sign in again"); await b.reload(); await at.again(); check("where what was not saved is offered again", /What you had not saved is here again/.test(await at.says()) && (await at.box("c4")).name.endsWith("Out") && (await b.run("changing.story.chapters.find((c)=>c.id==='c4').name")) === "Out", await at.says());
+    await b.button("Take all of it back"); check("and can be dropped", (await at.told()) === "Nothing to save" && (await b.run("localStorage.getItem('check-draft')")) === null); await b.button("Undo"); check("but for undo", (await at.box("c4")).name.endsWith("Out")); await b.button("Undo").catch(() => 0); await b.button("Take all of it back").catch(() => 0);
+    await b.click(await at.near("dark")); await b.button("Take this event out"); await b.run("site.next({stays:'dark'})"); await b.button("Save changes"); await b.until("/still rests on it/.test(document.querySelector('#panel').textContent)");
+    check("what the site says stays is told beside it, and nothing is saved", /“The lamp is put out” stays, since something still rests on it/.test(await at.says()) && /Nothing was saved, since not all of it could be/.test(await at.says()), await at.says()); await b.shot("13-changed-stays");
+    await b.button("Put “The lamp is put out” back"); check("and put back in one press", !!(await at.box("dark")) && (await at.told()) === "Nothing to save", await at.told());
+    await rename("c4", "Unread"); await b.run("site.next('unread')"); await b.button("Save changes"); await at.is("behind"); check("saved, and then not read: that is said as it is", /It is saved, but how the story is now could not be read/.test(await at.says()) && (await nameOf("c4")) === "Unread", await at.says());
+    await b.button("Try again"); await at.is("change"); check("and read again", (await at.box("c4")).name.endsWith("Unread") && (await at.told()) === "Nothing to save");
     check("no errors", !b.troubles.length, b.troubles.join(" | "));
   },
   /* A part that is told in a design of its own. */

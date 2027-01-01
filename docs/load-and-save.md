@@ -1,7 +1,7 @@
 # Where a drawing is opened from and saved to
 
 The page opens and saves a drawing through one small object, handed to it. `page/keep-in-browser.js` is one: the drawing in this
-browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. `hubInFlo2` there has `open()` and nothing else: a hub is only looked at. A story's structure is not one yet: a story is only looked at, and is handed over whole ("A story to look at", below). Making a new design in flo2 is not one of these: it happens once, on the Save button (below).
+browser. `designInFlo2` in `page/flo2.js` is another: a design in flo2. `hubInFlo2` there has `open()` and nothing else: a hub is only looked at. A story is not one: it is handed over whole, to look at or to change ("A story to look at" and "A story to change", below). Making a new design in flo2 is not one of these: it happens once, on the Save button (below).
 
     open()                      -> { drawing, said? }, or null when there is none; `said` is a sentence for the person, if there
                                    is something to say; throws with a sentence for the person
@@ -41,7 +41,7 @@ it into the form above when it is opened; the old one is kept in the browser und
 `page/story-view.js` shows a story and knows nothing of where it comes from. A site that keeps stories copies `story-view.js`,
 `stories.js`, `drawing.js`, `elements.js` and `vendor/litegraph.core-0.7.14.js` with its licence at a named commit, puts litegraph on its page
 first, and calls `showStory(story, places)`. The file's first lines say what `places` holds: the elements, and the site's own colours and word for a
-chapter. None of the five files asks anything of any address.
+chapter. None of these files asks anything of any address.
 
     { name, about?, said?, events: [event], chapters: [chapter] }
     event   = { id, name, when?, what?, loose?, elsewhere?, read? }        in the order they happened, whoever tells them and whenever
@@ -52,6 +52,47 @@ chapter. None of the five files asks anything of any address.
 - `tells` is in the order the chapter tells them, each event once. `planned` is one it is to tell and has not told: its wire is dashed.
   `mark` is what telling it here does for the reveal, in a word, and `words` what of it is told here.
 - `read` is where the words themselves are: [{ name, href }].
+
+## A story to change
+
+`page/story-changing.js` lets a person change a story on that same picture: its chapters moved, renamed, added and taken out, its events added,
+renamed, put in time and taken out, and what each chapter is to tell. Nothing told is ever changed. flo2.io does not use it; a site that keeps
+stories copies it and `story-changes.js` with the others, and calls `changeStory(story, places)`. `places` holds what `showStory` takes, and:
+
+- `tools`, the element its buttons stand in; `rule`, a sentence said beside every name, if the site has one; `done()`, what "Stop changing" does.
+- `place`, where the story is kept: `{ read(), save(sent), draft: { read(), write(draft) } }`.
+
+The story is the one above, with what a change needs to know:
+
+    { ..., arcs: [{ id, name }], periods: [{ id, name }], order }        every arc and period in its order; `order`: a mark
+    event   = { ..., seen, whenTold? }                                   `whenTold`: what was told says when it happened, so it is not put elsewhere
+    chapter = { ..., arc: { id, name }, seen, list: [{ event, words?, mark? }] }     its whole list in its own order; `tells` holds what is told first
+
+`seen` and `order` are marks: any text that is the same as long as the event (its name and time), the chapter (its name and list), or the arcs with
+their chapters read the same. An event's `when` is the name of one of `periods` where it is in one.
+
+    save({ once, changes, seen: { chapters: { id: mark }, events: { id: mark }, order? } })
+      { saved: true, made: { word: id }, said? }                 all of it is made; `made`: the ids given to what was new; `said`: sentences for the person
+      { saved: false, behind: true }                             something in `seen` reads otherwise by now; nothing is made
+      { saved: false, problems: [{ change, words }], alike? }    refused; nothing is made; `change` is the number of the one it is about, or -1
+      throws { message, unknown?, act?: { words, does() } }      a sentence for the person; `unknown`: it may have been made; `act`: a button beside it
+
+- **A save is made whole or not at all, and once by its word `once`**, however often it is sent and whatever is in it. While it is not known whether
+  one arrived, the page does nothing but send that very save again.
+- **Where somebody else changed something meanwhile the page reads the story again** and puts the person's changes onto it. Only where both changed the
+  same name, time or list, or the order, is it asked which stands; the person then presses Save again.
+- `alike` is `[{ change, name, events: [{ id, name }] }]`: a new name is like one the story has. The person says which it is; "another" is sent as `new: true`.
+- `draft` keeps what is not saved, as the page gives it, for one person and one story. `write(null)` forgets it.
+
+The changes are made in the order they are given, the lists once all the others are made. Something new is spoken of by the word it was given in `as`:
+
+    { do: "add_chapter", as, arc, after, name }        `after`: the chapter it stands after in that arc, or "first"
+    { do: "move_chapter", chapter, arc, after }        { do: "rename_chapter", chapter, name }        { do: "remove_chapter", chapter }
+    { do: "list_events", chapter, events: [{ event, words?, mark? }] }        the whole list, in place of the one it had
+    { do: "add_event", as, name, period?, new? }       { do: "rename_event", event, name, new? }
+    { do: "place_event", event, period? }              { do: "remove_event", event }        with no `period`, it has no time
+
+`check/story-site.mjs` is such a site in small, by its own code; `check/story-changes.mjs` holds the page's changes against it over thousands of random stories.
 
 ## Saving it to flo2
 

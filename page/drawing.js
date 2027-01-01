@@ -86,7 +86,7 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
   Object.assign(LiteGraph, { NODE_TITLE_COLOR: look.title, NODE_SELECTED_TITLE_COLOR: look.title, NODE_BOX_OUTLINE_COLOR: look.bright, NODE_DEFAULT_BGCOLOR: look.box, NODE_TEXT_COLOR: look.words, NODE_TITLE_HEIGHT: TITLE, NODE_SLOT_HEIGHT: SLOT });
   const graph = new LGraph();
   const view = new LGraphCanvas(canvas, graph, { skip_events: true, skip_render: true });
-  let level = { boxes: [], wires: [] }, picked = null, busy = 0, mayChange = !byFinger;
+  let level = { boxes: [], wires: [] }, picked = null, busy = 0, mayChange = !byFinger, moves = () => !byFinger, joins = () => ({ in: true, out: true });
   const nodes = new Map();
 
   function ours(work) { busy++; try { return work(); } finally { busy--; } }
@@ -214,7 +214,9 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
         const point = (add, wire) => node[add]("", "wire", { wire, color_on: view.default_link_color, color_off: look.off });
         for (const w of wiresInto(box)) point("addInput", w);
         for (const w of wiresOutOf(box)) point("addOutput", w);
-        if (mayChange) { point("addInput", null); point("addOutput", null); } // the empty point a new wire is drawn from
+        const { in: into, out } = mayChange ? joins(box) : {}; // the empty points a new wire is drawn from
+        if (into) point("addInput", null);
+        if (out) point("addOutput", null);
         dress(node);
         graph.add(node, true);
         nodes.set(box.id, node);
@@ -349,7 +351,9 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
     if (e.which !== 1) return false;
     pressedAt = [e.clientX, e.clientY];
     const p = [e.canvasX, e.canvasY];
-    pressedOn = boxAt(p, 12) ? "box" : null;
+    const on = boxAt(p, 12);
+    pressedOn = on ? "box" : null;
+    view.allow_dragnodes = !!on && moves(on.box); // the library asks this only after
     if (pressedOn || e.ctrlKey) return false;
     const wire = wireAt(p);
     if (wire) { pressedOn = "wire"; personPicked({ wire: wire.id }); return true; }
@@ -436,7 +440,21 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
     canvas.addEventListener("pointercancel", end);
   }
 
-  function fit() {
+  /* A story grows and shrinks as it is changed. Whoever has not moved it since it was all shown goes on seeing all of it. */
+  let allSeenAt = "";
+  const seenAt = () => [view.ds.scale, ...view.ds.offset].join();
+  function fit() { fitAll(); allSeenAt = seenAt(); }
+  /* What was gone to from a list comes into sight, by as little as it takes. */
+  function bringIn(id) {
+    const n = nodes.get(id), { scale, offset } = view.ds, pad = 24 / scale;
+    if (!n) return;
+    [[0, canvas.clientWidth, 0], [1, canvas.clientHeight, TITLE]].forEach(([i, size, above]) => {
+      const from = n.pos[i] - above - pad + offset[i], to = n.pos[i] + n.size[i] + pad + offset[i];
+      if (from < 0 || to - from > size / scale) offset[i] -= from; else if (to > size / scale) offset[i] -= to - size / scale;
+    });
+    view.setDirty(true, true);
+  }
+  function fitAll() {
     resize();
     if (!level.boxes.length) { view.ds.reset(); view.setDirty(true, true); return; }
     const all = [...nodes.values()], pad = level.lines ? 74 : 40, columns = level.lines && !level.down;
@@ -454,11 +472,16 @@ export function createDrawing(canvas, { kinds, nameOf, wireName, leadsOn = () =>
   view.startRendering();
   return {
     /* Show another level, or the same one as it was at another time. */
-    open(next, { keepView = false } = {}) { level = next; picked = null; show(); if (!keepView) fit(); },
-    show, fit,
+    open(next, { keepView = false } = {}) { const all = next.lines && seenAt() === allSeenAt; level = next; picked = null; show(); if (!keepView || all) fit(); },
+    show, fit, bringIn,
     /* What a person may do to it: change what is drawn, and move the boxes. Picking, looking inside and zooming always go on. Shown at
-       the next open(). */
-    allow({ change, move }) { mayChange = change && !byFinger; view.allow_dragnodes = move && !byFinger; },
+       the next open(). `move` may be asked of each box, and `join` says at which ends of a box a new wire can begin, { in, out }: both,
+       when it is not given. */
+    allow({ change, move, join }) {
+      mayChange = change && !byFinger;
+      moves = byFinger ? () => false : typeof move === "function" ? move : () => move;
+      joins = join ?? (() => ({ in: true, out: true }));
+    },
     /* Give every box that has none a place, on this level and all inside it. One that has a place stays there. */
     place(top) {
       const was = level;

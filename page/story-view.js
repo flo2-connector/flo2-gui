@@ -1,30 +1,44 @@
 /* A story to look at: the drawing in its two lines, and the words beside it. Nothing is changed or moved here, and nothing is known of
    where the story comes from: the page hands it over, with the places to put things in, its own colours and what it calls an event and a chapter.
-   flo2.io's page shows a made-up one (story.js); a story's own site shows a person's.
+   flo2.io's page shows a made-up one (story.js); a story's own site shows a person's. story-changing.js changes one, with this under it.
 
    canvas, stage (what holds it), panel (the words beside it) and which (a <select>, for the parts of a long story) are elements.
    `event` and `chapter` are words that take an s; `happened` and `told` stand over the two lines, side by side on a phone, so they are short.
-   `changed(part)` says that a person went on to another part. close() ends it. */
+   `changed(part)` says that a person went on to another part. refresh(story) shows it as it is now, where the person was; close() ends it.
+   `hand(own)`, for who changes it, gives what a person does to it: { locked(), overview(), event(box), chapter(box), wire(wire), join(from, to),
+   moved(ids, shown), remove(picked) }: each of overview, event, chapter and wire with what stands beside it in place of the words here, or
+   nothing; `moved` with whether that changed the story, `shown` being the chapters in the order they stand in now. */
 import { createDrawing } from "./drawing.js";
 import { KINDS, MARKS, HAPPENED, TOLD, counted, drawingOf, firstPart, partsOf } from "./stories.js";
 import { el, button, list } from "./elements.js";
 
-export function showStory(story, { canvas, stage, panel, which, part, kinds = KINDS, back, look, viewOnly = false, event = "event", chapter = "chapter", happened = HAPPENED, told = TOLD, changed = () => {} }) {
-  const words = { event, chapter, happened, told, back }, parts = partsOf(story, words);
-  const known = new Set(parts.flatMap((p) => [p.id, ...(p.chapters ?? []).map((c) => c.id)]));
-  let shown = null;
+export function showStory(story, { canvas, stage, panel, which, part, kinds = KINDS, back, look, viewOnly = false, event = "event", chapter = "chapter", happened = HAPPENED, told = TOLD, changed = () => {}, hand }) {
+  const words = { event, chapter, happened, told, back };
+  let shown = null, known, mine = null;
   const everyBox = (id) => shown.all.events.find((b) => b.id === id) ?? shown.all.chapters.find((b) => b.id === id);
   const boxOf = (id) => shown.top.boxes.find((b) => b.id === id);
 
   const drawing = createDrawing(canvas, {
     kinds, nameOf: (b) => b.name, wireName: () => "", viewOnly, look,
-    onPick: tell, onOpen() {}, onMoved() {}, onBlank() {}, onDelete() {}, onJoin() {},
+    onPick: tell, onOpen() {}, onBlank() {},
+    onDelete() { mine?.remove(drawing.picked); },
+    onJoin(from, to) { mine?.join(from, to); },
+    /* What was let go of somewhere stands in its line again; which place in the line that is, is for `moved` to say. The library has the
+       box in its hand until this returns, so the lines are laid out again after. */
+    onMoved() {
+      const along = shown.top.down ? "x" : "y", ids = drawing.picked?.boxes ?? [];
+      const order = shown.top.lines[1].ids.map(boxOf).sort((a, b) => a[along] - b[along]).map((b) => b.id);
+      queueMicrotask(() => { if (!mine?.moved(ids.filter((id) => order.includes(id)), order)) lay(true, true); });
+    },
   });
-  drawing.allow({ change: false, move: false });
+  function allow() {
+    const change = !!mine && !mine.locked(), is = (kind) => (b) => (b.kind === "chapter") === (kind === "chapter");
+    drawing.allow({ change, move: change ? is("chapter") : false, join: (b) => ({ in: is("chapter")(b), out: is("event")(b) }) });
+  }
 
   function pick(what) { drawing.pick(what); tell(what); }
   /* Something named in the words: picked where it is drawn, or else its part of the story is shown first. */
-  function goTo(id, where) { if (!boxOf(id)) show(where, true); pick({ boxes: [id] }); }
+  function goTo(id, where) { if (!boxOf(id)) show(where, true); pick({ boxes: [id] }); drawing.bringIn(id); }
   const partWith = (b) => (b.kind === "chapter" ? `chapter:${b.id}` : (() => { const w = shown.all.wires.find((x) => x.from === b.id); return w ? `chapter:${w.to}` : known.has("none") ? "none" : "all"; })());
   const toBox = (b, more = "") => button(b.name + more, () => goTo(b.id, partWith(b)));
   const toWire = (w, name) => button(name + goesBack(w), () => { if (!shown.top.wires.some((x) => x.id === w.id)) show(`chapter:${w.to}`, true); pick({ wire: w.id }); });
@@ -34,7 +48,8 @@ export function showStory(story, { canvas, stage, panel, which, part, kinds = KI
 
   function tell(what) {
     const wire = what?.wire && shown.top.wires.find((w) => w.id === what.wire), box = what?.boxes?.length === 1 && boxOf(what.boxes[0]);
-    panel.replaceChildren(...(wire ? wirePanel(wire) : !box ? overview() : box.kind === "chapter" ? chapterPanel(box) : eventPanel(box)).flat(Infinity).filter(Boolean));
+    const own = mine && (wire ? mine.wire(wire) : !box ? mine.overview() : box.kind === "chapter" ? mine.chapter(box) : mine.event(box));
+    panel.replaceChildren(...(own || (wire ? wirePanel(wire) : !box ? overview() : box.kind === "chapter" ? chapterPanel(box) : eventPanel(box))).flat(Infinity).filter(Boolean));
   }
   function overview() {
     const { top, all } = shown, events = top.boxes.filter((b) => b.kind !== "chapter"), chapters = top.boxes.filter((b) => b.kind === "chapter");
@@ -88,27 +103,59 @@ export function showStory(story, { canvas, stage, panel, which, part, kinds = KI
   const whole = () => el("div", { className: "actions" }, button(shown.part === "all" ? "The whole story" : "All that is shown", () => pick(null)));
 
   /* Two rows where there is the width for them, or else two columns, as on a phone held upright. */
-  function lay(again) {
+  function lay(again, keepView = false) {
     const down = stage.clientWidth >= 700;
     if (!stage.clientWidth || (down === shown.top.down && !again)) return;
     shown.top.down = down;
     const { picked } = drawing;
     drawing.lineUp(shown.top);
-    drawing.open(shown.top);
-    drawing.pick(again ? null : picked);
+    drawing.open(shown.top, { keepView });
+    drawing.pick(again && !keepView ? null : picked);
   }
   function show(next, byPerson = false) {
     shown = drawingOf(story, { part: known.has(next) ? next : firstPart(story), ...words });
     which.value = shown.part;
+    allow();
     lay(true);
     tell(null);
     if (byPerson) changed(shown.part);
   }
-  which.replaceChildren(...parts.map((p) => (p.chapters?.length ? el("optgroup", { label: p.name }, el("option", { value: p.id, textContent: `All of ${p.name}` }), p.chapters.map((c) => el("option", { value: c.id, textContent: c.name }))) : el("option", { value: p.id, textContent: p.name }))));
-  which.hidden = parts.length < 2;
+  function choices() {
+    const parts = partsOf(story, words);
+    known = new Set(parts.flatMap((p) => [p.id, ...(p.chapters ?? []).map((c) => c.id)]));
+    which.replaceChildren(...parts.map((p) => (p.chapters?.length ? el("optgroup", { label: p.name }, el("option", { value: p.id, textContent: `All of ${p.name}` }), p.chapters.map((c) => el("option", { value: c.id, textContent: c.name }))) : el("option", { value: p.id, textContent: p.name }))));
+    which.hidden = parts.length < 2;
+  }
+  /* The same story as it is now: the part, what is picked and where the person looks stay, as far as they are still there. */
+  function refresh(next, { telling = true } = {}) {
+    story = next;
+    choices();
+    const { picked } = drawing, { part: was } = shown;
+    if (!known.has(was)) { show(firstPart(story), true); return; }
+    shown = drawingOf(story, { part: was, ...words });
+    which.value = was;
+    allow();
+    const there = picked?.boxes?.filter(boxOf), still = picked?.wire ? shown.top.wires.some((w) => w.id === picked.wire) && picked : there?.length ? { boxes: there } : null;
+    drawing.pick(null);
+    lay(true, true);
+    drawing.pick(still || null);
+    if (telling) tell(still || null);
+  }
+  /* Only a name was typed: the words on its box, and nothing else, for every letter of it. */
+  function renamed(id) {
+    const now = drawingOf(story, { part: shown.part, ...words });
+    shown.all = now.all;
+    const box = boxOf(id), its = box && now.top.boxes.find((b) => b.id === id);
+    if (its) { box.name = its.name; drawing.redress([id]); }
+    const part = [...which.options].find((o) => o.value === `chapter:${id}`);
+    if (part) part.textContent = everyBox(id).name;
+  }
+  const own = { drawing, toBox, toWire, goTo, quiet, read, whole, boxOf, everyBox, pick, renamed, wirePanel, get shown() { return shown; } };
+  mine = hand?.(own) ?? null;
+  choices();
   which.onchange = () => show(which.value, true);
   show(part);
   const sized = new ResizeObserver(() => lay(false));
   sized.observe(stage);
-  return { drawing, show: (next) => show(next, true), get shown() { return shown; }, close() { sized.disconnect(); drawing.close(); } };
+  return { drawing, refresh, show: (next) => show(next, true), get shown() { return shown; }, close() { sized.disconnect(); drawing.close(); } };
 }
