@@ -7,6 +7,7 @@
 //   DATABASE_URL   an empty Postgres 17 with flo2's migrations run
 //   REFLOW2_BIN, CORE_BIN   the two engines' programs
 //   CORE_ASKS      set where flo2-core is 0.8.0 or later, which has a person asked what undoing a decision would cost
+//   CALC_BIN       flo2-calc's command; without it changing a number that calculations take is not checked
 //   LARGE          if set, the exported file of a large design, opened too
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -15,7 +16,7 @@ import { join } from "node:path";
 import { start, sleep } from "./browser.mjs";
 import { glb } from "./shape-files.mjs";
 
-const { FLO2, DATABASE_URL, REFLOW2_BIN, CORE_BIN, LARGE } = process.env, PAGE = 18790, GATEWAY = 18791;
+const { FLO2, DATABASE_URL, REFLOW2_BIN, CORE_BIN, CALC_BIN, LARGE } = process.env, PAGE = 18790, GATEWAY = 18791;
 const home = mkdtempSync(join(tmpdir(), "flo2-gui-e2e-")), roots = { reflow2: join(home, "reflow2"), core: join(home, "core") };
 for (const d of Object.values(roots)) mkdirSync(d);
 let failed = 0;
@@ -42,7 +43,7 @@ try {
   for (const on of ["reflow2", "flo2-core"]) {
     const { p: gateway } = await run("node", ["src/index.ts"], {
       FLO2_ENV: "development", FLO2_RESOURCE_URI: RESOURCE, FLO2_OAUTH_ISSUER: "https://issuer.example", FLO2_PORT: String(GATEWAY), DATABASE_URL, FLO2_DRAWING_PAGE: "on", FLO2_PAGE_LINK_KEY: "e2".repeat(32) /* without one it serves no files */, FLO2_NEW_DESIGNS_ENGINE: on,
-      FLO2_REFLOW2_URL: reflow2, FLO2_DESIGNS_ROOT: roots.reflow2, FLO2_REFLOW2_BIN: REFLOW2_BIN, FLO2_CORE_URL: core, FLO2_CORE_DESIGNS_ROOT: roots.core, FLO2_CORE_BIN: CORE_BIN,
+      FLO2_REFLOW2_URL: reflow2, FLO2_DESIGNS_ROOT: roots.reflow2, FLO2_REFLOW2_BIN: REFLOW2_BIN, FLO2_CORE_URL: core, FLO2_CORE_DESIGNS_ROOT: roots.core, FLO2_CORE_BIN: CORE_BIN, ...(CALC_BIN ? { FLO2_CALC_BIN: CALC_BIN } : {}),
     }, /drawings .*/, join(FLO2, "services/edge-gateway"));
     for (let i = 0; i < 100 && !(await fetch(`http://127.0.0.1:${GATEWAY}/healthz`).catch(() => 0)); i++) await sleep(100);
     const b = await start(PAGE, `http://127.0.0.1:${GATEWAY}`, "user_e2e");
@@ -240,6 +241,28 @@ try {
       await bare2.locator("#needs input").fill(`Shed on ${on}`); await bare2.locator("#needs textarea").first().fill("It stays dry.\nIn winter too."); await bare2.locator("#needs .main").click(); await b.until("!!page.design.saved", 60000);
       const shed = await b.run("page.design.saved?.id"), wants = shed && await chat("use_design_tool", { design: shed, tool: "scan_nodes", arguments: { node_type: "Requirement" } }), list = wants?.items ?? wants?.result?.items ?? [];
       check(`${on}: a design begins with its requirements alone`, list.length === 1 && list[0].properties.statement === "It stays dry.\nIn winter too." && list[0].properties.status === "proposed", JSON.stringify(wants) + await b.text("#message"));
+      /* A number of that design changed on its record: the real calculator works out what rests on it before it is saved, and a chat is told. */
+      if (CALC_BIN) {
+        const in4 = (tool, args) => chat("use_design_tool", { design: shed, tool, arguments: args }), has4 = async (id) => { const r = await in4("get_node", { id }); return (r.node ?? r.result?.node)?.properties; };
+        const number4 = (id, name, statement, limit) => in4("add_constraint", { id, name, statement, quantity: name, limit, unit: "mm", direction: "setpoint", limit_basis: "asserted", limit_source: "who:user_e2e" });
+        await number4("con:roof", "Roof: 4400 mm", "The roof is 4400 mm long.", 4400); await number4("con:plot", "Plot", "How wide the plot is.", 4800);
+        const of4 = (id, value, design_quantity) => ({ id, value, source: { design_quantity } });
+        const made4 = await chat("use_helper_tool", { design: shed, helper: "calc", tool: "record_computation", arguments: { name: "roof-on-the-plot", graph: { nodes: [of4("roof", "4400 mm", "con:roof"), of4("plot", "4800 mm", "con:plot"), { id: "room_left", op: "sub", args: ["plot", "roof"] }, { id: "fits_the_plot", op: "lt", args: ["roof", "plot"] }], result: ["room_left", "fits_the_plot"] } } });
+        const tab4 = await b.open({ design: shed, more: "&view=records&kind=Constraint&record=con:roof", fresh: false }), field4 = (words) => tab4.locator("form.entering label", { hasText: words }).locator("input, textarea").first(), press4 = (words) => tab4.locator("#entering button", { hasText: new RegExp(`^${words}$`) }).first().click();
+        const does4 = (words) => b.until(`document.querySelector('.does')?.innerText.includes(${JSON.stringify(words)})`, 60000), shut4 = () => b.until("!document.querySelector('form.entering')", 60000);
+        await at2("Roof: 4400 mm"); await press4("Change the number");
+        check(`${on}: a number says what takes it`, await does4("roof on the plot"), (await says()) + JSON.stringify(made4).slice(0, 1200));
+        await field4("The number").fill("5000"); await does4("No longer holds");
+        check(`${on}: what another would do is worked out before it is saved`, /No longer holds\s*fits the plot/.test(await says()) && /room left: 400 mm → -200 mm/.test(await says()) && (await has4("con:roof")).limit === 4400, await says());
+        await b.shot("15-end-to-end-number-" + on);
+        await tab4.locator("form.entering summary").click(); await field4("Plot").fill("5600"); await does4("400 mm → 600 mm"); check(`${on}: with another changed along, it holds`, !/No longer holds/.test(await says()), await says());
+        await field4("Why it changes").fill("Room for the bicycles."); await press4("Save");
+        check(`${on}: saved, the record says it`, (await shut4()) && /Its number: 5000 mm/.test(await says()) && /The roof is 5000 mm long/.test(await says()), await says());
+        const now4 = [await has4("con:roof"), await has4("con:plot")], heard4 = JSON.stringify(await chat("read_my_design_back", { design: shed }));
+        check(`${on}: both are in the design, with the reason`, now4[0].limit === 5000 && now4[1].limit === 5600 && /Room for the bicycles/.test(now4[0].rationale), JSON.stringify(now4));
+        check(`${on}: and a chat is told`, /5000 mm/.test(heard4) && /Room for the bicycles/.test(heard4), heard4.slice(0, 3000));
+        await press4("Change the number"); await does4("roof on the plot"); await field4("The number").fill("5100"); check(`${on}: the calculation kept goes on from there`, await does4("room left: 600 mm → 500 mm"), await says());
+      }
       /* A design begun with a part built up from shapes: each is a file of its own, seen again as it was drawn, whose numbers are changed. */
       await b.open(); await b.type(`Bracket on ${on}`); await b.run("[...document.querySelectorAll('#views button')].find((x)=>x.textContent==='Shapes').setAttribute('data-shapes','')"); await b.press("[data-shapes]");
       await b.until("!!document.querySelector('#palette button')"); await b.button("Box"); await b.type("Plate"); await b.until("!!page.making.view", 20000); await b.button("Round hole");

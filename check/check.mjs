@@ -315,6 +315,39 @@ function boxesFlo2(role, many) {
   };
 }
 
+/* A flo2 that holds a glider's numbers and works out what rests on them, as flo2's own tests say it does. `window.next` says what becomes of the next thing sent. */
+function numbersFlo2(role) {
+  const at = "/api/design-records/abc", done = new Set(), held = { "con:span": { name: "Wingspan: 4.4 m", statement: "The wingspan is 4.4 m, tip to tip.", limit: 4.4, unit: "m", direction: "setpoint" }, "con:weight": { name: "Weight", statement: "All of it, ready to fly.", limit: 4.4, unit: "kg", direction: "maximum" }, "con:loading": { name: "Loading", statement: "What each metre carries.", limit: 1, unit: "kg/m", direction: "setpoint", limit_basis: "computed", limit_source: "art:calculation:con:loading" }, "con:color": { name: "Color", statement: "It is white." } };
+  const over = (n) => ({ span: held["con:span"].limit, weight: held["con:weight"].limit, ...Object.fromEntries(n.map((x) => [x.id.slice(4), x.now])) }), works = ({ span, weight }) => ({ light_enough: span * 1.001 >= weight, gust_stalls_the_wing: span < 5, spare: `${Math.round((span - weight) * 1000)} g`, loading: `${Number((weight / span).toPrecision(4))} kg/m` });
+  const mark = () => (held["con:span"].limit * 1e6 + held["con:weight"].limit * 1e3).toString(16).padStart(16, "0").slice(-16), one = (id) => ({ id, name: held[id].name, value: held[id].limit, unit: held[id].unit });
+  const words = (id, n) => (id === "con:span" ? [held[id].name, held[id].statement].map((t) => t.replace(`${held[id].limit} m`, `${n} m`)) : []);
+  function tried(numbers) {
+    const was = works(over([])), now = works(over(numbers)), changed = numbers.some((n) => n.was !== n.now), balance = { id: "art:balance", name: "energy-balance" }, flat = (from) => ["light_enough", "gust_stalls_the_wing"].filter((k) => changed && was[k] === from && now[k] !== from).map((what) => ({ what, calculation: balance.id, name: balance.name }));
+    const moved = (k) => (was[k] === now[k] ? [] : [{ what: k, was: String(was[k]), now: String(now[k]) }]);
+    return { mark: mark(), numbers: numbers.map((n) => one(n.id)), beside: ["con:span", "con:weight"].filter((id) => !numbers.some((n) => n.id === id)).map(one), taken_by: [balance, { id: "art:calculation:con:loading", name: "Loading" }, { id: "art:old", name: "old-trial" }], no_longer: flat(true), holds_now: flat(false),
+      calculations: changed ? [{ ...balance, moved: [...moved("light_enough"), ...moved("gust_stalls_the_wing"), ...moved("spare")], same: 0, behind: [{ id: "dec:span", kind: "Decision", name: "How wide it is" }] }, { id: "art:calculation:con:loading", name: "Loading", moved: moved("loading"), same: 0, behind: [] }, { id: "art:old", name: "old-trial", moved: [], same: 1, behind: [], not: "This record was changed after it was made." }] : [],
+      words: changed ? numbers.flatMap((n) => words(n.id, n.now).map((now) => ({ id: n.id, was: "", now }))) : [], says_old: changed ? [{ id: "dec:span", kind: "Decision", name: "How wide it is" }] : [], made: [] };
+  }
+  const record = (id) => held[id] && { id, kind: "Constraint", name: held[id].name, props: { ...held[id] }, people: [], links: id === "con:loading" ? [{ type: "DOCUMENTS", out: false, id: "art:calculation:con:loading", kind: "Artifact", name: "Calculation: loading" }] : [], links_in_all: 0,
+    ...(role === "viewer" ? {} : { may: ["change", "withdraw", ...(held[id].limit && !held[id].limit_source ? ["number"] : [])], mark: "words" }) };
+  window.sent = []; window.tries = []; window.next = ""; window.slow = 0; window.elsewhere = (id, n) => { held[id].limit = n; };
+  window.Clerk = { load: async () => {}, session: { getToken: async () => (window.next === "signed out" ? null : "tok") }, redirectToSignIn() {} };
+  const answer = (status, body) => ({ status, ok: status < 300, json: async () => structuredClone(body) });
+  window.fetch = async (url, o) => {
+    if (url === at + "/try-number") { const { numbers } = JSON.parse(o.body), t = tried(numbers); tries.push(numbers); if (window.slow) await new Promise((r) => setTimeout(r, window.slow)); const late = numbers.find((n) => held[n.id].limit !== n.was); return late ? answer(400, { error: `Somebody changed "${held[late.id].name}" since you opened it: it is ${held[late.id].limit} now. Open it again.` }) : answer(200, { tried: t }); }
+    if (o.method === "POST") {
+      const act = url.split("/").pop(), b = JSON.parse(o.body), what = window.next; window.next = ""; sent.push({ act, ...b });
+      if (!done.has(b.save) && b.mark !== mark()) return answer(409, { error: "Somebody else changed this since you opened it. Nothing of yours is saved yet.", clash: { what: "record", name: "Weight", now: { name: "Weight", words: "5 kg", status: "" }, mark: mark() } });
+      if (!done.has(b.save)) { done.add(b.save); for (const n of b.numbers) { const [name, statement] = words(n.id, n.now); Object.assign(held[n.id], { limit: n.now, ...(name ? { name, statement } : {}) }); } }
+      if (what === "lost") throw new TypeError("the connection was lost");
+      return answer(200, { said: [`Changed the number. Why: ${b.why}`], record: record(b.id) });
+    }
+    if (url === at) return answer(200, { design: { name: "Glider", id: "abc" }, may_change: role !== "viewer", more: [], waiting: [], rows: Object.entries(held).map(([id, h]) => ({ id, kind: "Constraint", name: h.name })) });
+    const it = record(decodeURIComponent(url.split("record?id=")[1] ?? ""));
+    return it ? answer(200, { record: it }) : answer(404, { error: "There is no such record." });
+  };
+}
+
 /* The made-up town with what waits for a person added to its files; the shapes are those flo2-core exports. */
 function waitingTown() {
   const read = (p) => JSON.parse(readFileSync(new URL("files/town/" + p, import.meta.url), "utf8")), hub = read("hub.json"), mill = read("mill/design.json"), grain = read("grain/design.json"), attic = read("attic/design.json"), alone = read("alone/design.json");
@@ -338,6 +371,60 @@ function waitingTown() {
 }
 const parts = {
   /* Which boxes carry a requirement: given, moved with what was done for it, split, and what stands on none. */
+  async amounts(b, check) {
+    let page; const open = async (record = "con:span", role = "owner", how = {}) => { page = await b.open({ design: "abc", more: `&view=records&kind=Constraint&record=${record}`, before: `(${numbersFlo2})(${JSON.stringify(role)})`, ...how }); await b.until("document.querySelector('#panel .actions')"); };
+    const says = () => b.run("document.querySelector('#panel').innerText"), part = () => b.run("document.querySelector('#entering')?.innerText ?? ''"), does = () => b.run("document.querySelector('.does').innerText.replace(/\\s+/g,' ')"), sent = () => b.run("sent.at(-1)");
+    const press = (words) => page.locator("#entering button", { hasText: new RegExp(`^${words}$`) }).first().click(), wait = (words) => b.until(`document.body.innerText.includes(${JSON.stringify(words)})`), closed = () => b.until("!document.querySelector('form.entering')"), buttons = () => b.run("[...document.querySelectorAll('#entering > .actions button')].map((x)=>x.textContent).join()");
+    const number = (words = "The number") => page.locator("form.entering label", { hasText: words }).locator("input"), put = async (text, words) => { await number(words).click(); await page.keyboard.press("ControlOrMeta+a"); await b.type(text); }, why = () => page.locator("form.entering textarea"), worked = (words) => b.until(`document.querySelector('.does')?.innerText.includes(${JSON.stringify(words)})`);
+
+    await open();
+    check("the number stands on its record", /Its number: 4\.4 m/.test(await says()) && (await buttons()) === "Change the number,Change its words,Withdraw", `${await buttons()} ${await says()}`);
+    await press("Change the number"); await worked("These take it");
+    check("the form is ready to type in, and says what takes the number", (await b.run("document.activeElement.value")) === "4.4" && /energy balance, Loading, old trial/.test(await does()), await does());
+    check("the number stands under its words, not at the other side", await b.run("(()=>{const p=[...document.querySelectorAll('#panel p')].find((e)=>/^Its number/.test(e.textContent)),r=document.createRange();r.selectNodeContents(p);return Math.abs(r.getBoundingClientRect().left-p.getBoundingClientRect().left)<2})()"));
+    await put("5.5"); check("it says that it is at work", /Working out what it does/.test(await does()) || /Holds|No longer/.test(await does()), await does()); await worked("Could not be worked out again");
+    check("what it does is shown before it is saved", /No longer holds gust stalls the wing in energy balance/.test(await does()) && /spare: 0 g → 1100 g/.test(await does()) && /It stands behind: How wide it is/.test(await does()) && /Loading loading: 1 kg\/m → 0\.8 kg\/m/.test(await does()), await does());
+    check("and so is what stays behind: a calculation that could not follow, and who still says the old number", /old trial: This record was changed after it was made/.test(await does()) && /still say the old number How wide it is/.test(await does()) && /Its own words become Wingspan: 5\.5 m The wingspan is 5\.5 m, tip to tip\./.test(await does()), await does());
+    check("nothing is sent to be kept meanwhile, and a number half typed is not worked out", (await b.run("sent.length")) === 0 && (await b.run("tries.length")) <= 3 && plain(await b.run("tries.at(-1)")) === plain([{ id: "con:span", was: 4.4, now: 5.5 }]), plain(await b.run("tries")));
+    await b.shot("24-number"); await press("Save"); check("the reason is asked for, and what was typed stays", await wait("Say why it changes.") && (await number().inputValue()) === "5.5" && (await b.run("sent.length")) === 0);
+    await why().click(); await b.type("More sun."); check("typing the reason works nothing out again", (await b.run("tries.length")) <= 3);
+    await press("Save"); await closed();
+    check("what is sent is what was shown", plain((({ act, id, numbers, why, mark }) => [act, id, numbers, why, mark.length])(await sent())) === plain(["number", "con:span", [{ id: "con:span", was: 4.4, now: 5.5 }], "More sun.", 16]), plain(await sent()));
+    check("the record says the new number at once, and it is changed back, not taken back", /Wingspan: 5\.5 m/.test(await says()) && /Its number: 5\.5 m/.test(await says()) && /To go back, change the number back/.test(await part()) && !/Take back/.test(await part()), await says());
+
+    /* two that go together */
+    await open(); await press("Change the number"); await put("3.9"); await worked("light enough");
+    check("one alone brings something down", /No longer holds light enough/.test(await does()), await does());
+    await page.locator("form.entering summary").click(); await put("3.8", "Weight"); await worked("spare: 0 g → 100 g");
+    check("with the other changed along, it holds", !/No longer holds/.test(await does()), await does());
+    await why().fill("It has to fit in the car."); await press("Save"); await closed();
+    check("both are sent in one save", plain((await sent()).numbers) === plain([{ id: "con:span", was: 4.4, now: 3.9 }, { id: "con:weight", was: 4.4, now: 3.8 }]), plain(await sent()));
+
+    /* what is no number, and what is not worked out yet */
+    await open(); await press("Change the number"); await why().fill("Wider."); await press("Save"); check("with nothing changed there is nothing to save", await wait("type another number"));
+    await put("wide"); check("words are no number", await worked('"wide" is not a number')); await press("Save"); check("and are not saved", (await b.run("sent.length")) === 0);
+    await put("4,8"); await worked("400 g"); check("a comma is taken for a point", plain(await b.run("tries.at(-1)")) === plain([{ id: "con:span", was: 4.4, now: 4.8 }]), plain(await b.run("tries.at(-1)")));
+    await b.run("slow=1500"); await put("5"); await press("Save"); check("it is not saved before what it does is shown", await wait("not worked out yet") && (await b.run("sent.length")) === 0);
+    await put("6"); await b.run("slow=0"); await put("4.9"); await worked("500 g"); await sleep(1700); check("an answer that comes late does not take the place of a later one", /500 g/.test(await does()), await does());
+
+    /* an answer that never came; somebody else; signed out */
+    await b.run("next='lost'"); await press("Save"); await wait("it is not known whether this was saved"); const first = await sent(); await press("Save again"); await closed();
+    check("an answer that never came: the very same is sent again", plain(await sent()) === plain(first), plain([first, await sent()]));
+    await open(); await press("Change the number"); await put("5"); await worked("Could not"); await why().fill("Mine."); await b.run("elsewhere('con:weight', 5)"); await press("Save"); await wait("Go on from there");
+    check("somebody else changed what it was worked out with: nothing is saved", /changed by somebody else meanwhile/.test(await part()), await part());
+    await press("Go on from there"); await worked("spare: -600 g → 0 g"); check("going on from there keeps what was typed and works it out anew", (await number().inputValue()) === "5" && (await why().inputValue()) === "Mine.", await part());
+    await press("Save"); await closed(); check("and then it is saved", /Its number: 5 m/.test(await says()), await says());
+    await open(); await press("Change the number"); await put("5"); await worked("Could not"); await page.locator("form.entering summary").click(); await put("4.5", "Weight"); await worked("500 g"); await why().fill("Later."); await b.run("next='signed out'"); await press("Save"); await wait("not signed in");
+    await page.reload(); await worked("500 g");
+    check("somebody back from signing in finds all they typed", (await number().inputValue()) === "5" && (await number("Weight").inputValue()) === "4.5" && (await why().inputValue()) === "Later.", await part());
+
+    /* what nobody types */
+    await open("con:loading"); check("a number that is worked out is shown as that, and not typed", /Its number: 1 kg\/m/.test(await says()) && /It is worked out, and follows/.test(await says()) && (await buttons()) === "Change,Withdraw", await says());
+    await open("con:color"); check("a constraint without a number says none", !/Its number/.test(await says()) && (await buttons()) === "Change,Withdraw", await says());
+    await open("con:weight", "viewer"); check("somebody who only looks reads it", /Its number: at most 4\.4 kg/.test(await says()) && !(await part()), await says());
+    await open("con:span", "owner", { width: 390, height: 780, scale: 2, phone: b.phones }); await press("Change the number"); await put("5.5"); await worked("Could not");
+    check("on a phone nothing of it runs off the side", await b.run("document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('form.entering *')].every((e)=>e.getBoundingClientRect().right<=innerWidth)")); await b.shot("24-number-phone");
+  },
   async allocating(b, check) {
     let page; const open = async (record, { kind = "Requirement", role = "owner", many = 0, ...how } = {}) => { page = await b.open({ design: "abc", more: `&view=records&kind=${kind}${record ? `&record=${record}` : ""}`, before: `(${boxesFlo2})(${JSON.stringify(role)},${many})`, ...how }); await b.until(record ? "document.querySelector('#panel h3')" : "document.querySelector('#rows .record')"); };
     const says = () => b.run("document.querySelector('#panel').innerText"), part = () => b.run("document.querySelector('#entering')?.innerText ?? ''"), sent = () => b.run("sent.at(-1)"), rows = () => b.run("[...document.querySelectorAll('#rows .record')].map((e)=>e.innerText.replace(/\\s+/g,' ')).join(' | ')");

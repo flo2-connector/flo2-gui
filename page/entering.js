@@ -1,10 +1,11 @@
 /* What a person enters on a design's records, each form saved by its own button at once: on a capability what shows it is built or tested, with
-   the question that follows a test that passed; on a decision, requirement or constraint its new words, its withdrawal, its answer; on a requirement the boxes that are to carry it; and a decision or a requirement that is new.
+   the question that follows a test that passed; on a decision, requirement or constraint its new words, its withdrawal, its answer; on a requirement the boxes that are to carry it; on a constraint its number; and a decision or a requirement that is new.
    What was just entered can be taken back. Who may do what, and which status follows, is flo2's to say (`may` on a record), never this page's.
    records.js puts it in the record and the list; what flo2 does with it is in docs/load-and-save.md. */
 import { el, button, trouble } from "./common.js";
 import { newId } from "./designs.js";
 import { allocateForm } from "./allocating.js";
+import { numberForm } from "./design-numbers.js";
 import { HOW, resultOf, oneOf, statusInWords, wordsKeyOf } from "./record-words.js";
 
 /* Whether a name is only the beginning of the words, as flo2 cuts one where nobody gave a name: then the words are all there is to change. */
@@ -26,7 +27,7 @@ export function entering({ design, flo2, day, saved, redraw, gone, boxes }) {
   const send = async (act, body, at = body.id) => {
     const save = body.save, out = await flo2.enter(act, { visit, ...body });
     if (out.clash) return out;
-    if (act !== "take-back" && out.said.length) done.unshift({ of: body.id ?? out.record?.id, at, save, said: out.said.join(" "), isNew: !body.id });
+    if (act !== "take-back" && out.said.length) done.unshift({ of: body.id ?? out.record?.id, at, save, said: out.said.join(" "), isNew: !body.id, stays: act === "number" });
     saved(out.record);
     return out;
   };
@@ -193,11 +194,14 @@ export function entering({ design, flo2, day, saved, redraw, gone, boxes }) {
       return on(r, { title: "Do not take it over", label: "Do not take it over", first: reason, fields: { reason }, shown: [resting(r), field("Why not", reason)], body: () => ({ mark: r.mark, why: reason.value }) });
     },
   };
+  /* The same form over the record as it is now, with what was typed. */
+  const renew = (is, act, typed) => { const f = does(is, act); f.fields.state.value = typed; f.typed = true; start(f); };
   FORMS.allocate = (r) => {
     const { theirs, ...its } = allocateForm(r, { boxes: boxes(), words: r.props.statement ?? r.name, area });
-    return { id: r.id, ...its, theirs: (now) => `It says now:\n${theirs(now)}`, renew: (is, act, typed) => { const f = does(is, act); f.fields.state.value = typed; f.typed = true; start(f); } };
+    return { id: r.id, ...its, theirs: (now) => `It says now:\n${theirs(now)}`, renew };
   };
-  const DOES = { allocate: (r) => (r.carried?.boxes.length ? "Change its boxes" : "Give it to a box"), change: "Change", replace: "Replace with a new one", withdraw: "Withdraw", "put-back": "Put back", accept: "Accept", drop: "Do not take it over" };
+  FORMS.number = (r) => ({ id: r.id, ...numberForm(r, { tries: flo2.tryNumbers, area }), renew });
+  const DOES = { number: "Change the number", allocate: (r) => (r.carried?.boxes.length ? "Change its boxes" : "Give it to a box"), change: (r) => (r.may.includes("number") ? "Change its words" : "Change"), replace: "Replace with a new one", withdraw: "Withdraw", "put-back": "Put back", accept: "Accept", drop: "Do not take it over" };
   const doing = (r, a) => (typeof DOES[a] === "function" ? DOES[a](r) : DOES[a]), does = (r, act) => form(r.id, { act, ...FORMS[act](r) });
   /* The box for an answer stands there by itself: it is what the record waits for. */
   const answerAt = (r) => `${r.id}#answer`, anew = new Set();
@@ -258,7 +262,7 @@ export function entering({ design, flo2, day, saved, redraw, gone, boxes }) {
     const its = done.filter(these);
     return its.length ? [el("h3", { textContent: "Entered just now" }), el("ul", { className: "list" }, its.map((d) => {
       const message = el("div", { role: "status" });
-      return el("li", { className: "asks" }, el("p", { textContent: d.said }), press("Take back", "take-back", { save: d.save }, message, { after: () => { done.splice(done.indexOf(d), 1); if (!done.some((x) => x.of === d.of)) justPassed.delete(d.of); if (d.isNew) gone(d.of); redraw(); } }), message);
+      return el("li", { className: "asks" }, el("p", { textContent: d.said }), d.stays ? el("p", { className: "quiet", textContent: "To go back, change the number back and say why: what is worked out from it follows." }) : press("Take back", "take-back", { save: d.save }, message, { after: () => { done.splice(done.indexOf(d), 1); if (!done.some((x) => x.of === d.of)) justPassed.delete(d.of); if (d.isNew) gone(d.of); redraw(); } }), message);
     }))] : [];
   }
 
