@@ -200,7 +200,7 @@ export function entering({ design, flo2, day, saved, redraw, gone, boxes }) {
     const { theirs, ...its } = allocateForm(r, { boxes: boxes(), words: r.props.statement ?? r.name, area });
     return { id: r.id, ...its, theirs: (now) => `It says now:\n${theirs(now)}`, renew };
   };
-  FORMS.number = (r) => ({ id: r.id, ...numberForm(r, { tries: flo2.tryNumbers, area }), renew });
+  FORMS.number = (r) => ({ id: r.id, ...numberForm(r, { tries: flo2.tryNumbers, file: flo2.file, area }), renew });
   const DOES = { number: "Change the number", allocate: (r) => (r.carried?.boxes.length ? "Change its boxes" : "Give it to a box"), change: (r) => (r.may.includes("number") ? "Change its words" : "Change"), replace: "Replace with a new one", withdraw: "Withdraw", "put-back": "Put back", accept: "Accept", drop: "Do not take it over" };
   const doing = (r, a) => (typeof DOES[a] === "function" ? DOES[a](r) : DOES[a]), does = (r, act) => form(r.id, { act, ...FORMS[act](r) });
   /* The box for an answer stands there by itself: it is what the record waits for. */

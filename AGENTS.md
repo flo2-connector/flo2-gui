@@ -27,7 +27,8 @@ drawing on a story's own site, so nothing about designs goes in the drawing part
   flo2-core's own rules, which the check `files` holds it to; `tiers.js` makes the drawing, `standing.js` the list of how every design stands, with what each owes as a page flo2-core wrote counts it, `word.js` the list of what a person decides there, for their agent; `one-file.py` puts it all in one HTML file.
   `shape.js` shows a part's shape and turns it with a library that `shape-library/build.sh` makes, and is
   fetched only when a shape is opened. `numbers.js` is the panel where a shape's named numbers are changed, `steps.js` reads the file they are in,
-  and `shape-engine.js` works the shape out, in a worker that `ask-engine.js` starts; it is the only file that touches Manifold.
+  and `shape-engine.js` works the shape out, in a worker that `ask-engine.js` starts; it is the only file that touches Manifold. `measuring.js` asks it how
+  large a shape becomes when a number of the design changes that the shape has as its own.
   `making.js` is the Shapes view of a new drawing, where a part is built up from boxes, cylinders and holes; `solids.js` holds what such pieces are and can
   do, and draws nothing; `hands.js` is what the mouse takes hold of there, and beside `shape.js` the only file that touches the library for shapes.
   `common.js` holds what they share, the trail among it, and `elements.js` what `alone.js` shares too. `drawing.js` is the only file that touches the library that draws, and knows
