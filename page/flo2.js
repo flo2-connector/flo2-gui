@@ -86,6 +86,8 @@ export function recordsInFlo2(design) {
     },
     /* What changing numbers of the design would do to what is worked out from them: [{ id, was, now }]. Nothing is saved. */
     tryNumbers: async (numbers) => (await told(`/api/design-records/${encodeURIComponent(design)}/try-number`, { numbers })).tried,
+    /* What is in one of its files. */
+    file: (name) => fileInFlo2(design, name),
     /* The names of the files the design has. */
     files: async () => (await told(`/api/files/${encodeURIComponent(design)}`)).files.filter((f) => !f.record).map((f) => f.name),
     /* Put a file of this device in the design, under a name. The same file and name again is no second one. */
@@ -107,10 +109,10 @@ export async function shapesInFlo2(design) {
   if (status === 404) return [];
   throw new Error("Whether its parts have shapes could not be read just now. Open the design again in a minute.");
 }
-/* What is in one of its files. `until`: a signal that says nobody waits for it any more. */
+/* What is in one of its files. `until`: a signal that says nobody waits for it any more, where there is one. */
 export async function fileInFlo2(design, name, until) {
   const { link } = await told(`/api/files/${encodeURIComponent(design)}/${encodeURIComponent(name)}/link`);
-  const answer = await fetch(new URL(link).pathname, { signal: AbortSignal.any([until, AbortSignal.timeout(LONGEST_FILE)]) }).catch(() => null); // at this same address, wherever the link says flo2 is
+  const answer = await fetch(new URL(link).pathname, { signal: AbortSignal.any([...(until ? [until] : []), AbortSignal.timeout(LONGEST_FILE)]) }).catch(() => null); // at this same address, wherever the link says flo2 is
   if (!answer?.ok) throw new Error("The file did not get through. Check your connection, then open it again.");
   return answer.arrayBuffer();
 }

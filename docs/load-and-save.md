@@ -162,6 +162,8 @@ page works the shape out, lists its numbers, and a person types another: the sha
 - **flo2 changes the number, in the file's own text, and nothing else in it.** The page never sends a file. After a save, or when somebody else
   changed it meanwhile, the page reads the file again; what was typed stays until it is saved.
 - **`now` is a plain size with its unit**, `"72.5 mm"`. A number worked out from others is told and can't be typed over.
+- **A number may be the design's own**, such as its wingspan. Changed here, only the shape moves, and flo2 says so; changed on its record (below), the
+  shape and the calculations follow.
 - **A reason is asked for, and no calculation.** The next chat is told that no calculation holds the new number, and which hold the old one.
 - **A file with a step the page has not learned is told of and not changed here.** `page/steps.js` knows boxes and cylinders, and a loft
   between two outlines of the same form (a wing), joined and cut. It counts a step as known only when every word of it is.
@@ -246,13 +248,17 @@ A constraint that holds a number has it as `limit` and `unit` in its `props`. Wh
 `number`: it follows. The form is in `page/design-numbers.js`; `entering.js` keeps and saves it like the others.
 
     POST /api/design-records/<id>/try-number { numbers: [{ id, was, now }] }                 nothing is saved
-      200 { tried: { mark, numbers, beside, taken_by, no_longer, holds_now, calculations, words, says_old, made } }
+      200 { tried: { mark, numbers, beside, taken_by, no_longer, holds_now, calculations, shapes, words, says_old, made } }
     POST /api/design-records/<id>/number     { visit, save, id, numbers: [{ id, was, now }], mark, why }
       409 { error, clash: { what: "record", ... , mark } }   a number, or a calculation that takes one, is not what was shown; nothing is written
 
 - `was` and `now` are numbers in the unit the record has. The page asks when the form opens, with nothing changed, and again half a second after each key.
 - `beside` are the other numbers the same calculations take, `{ id, name, value, unit }`. Any of them can be changed in the same save.
 - `calculations`: `{ id, name, moved: [{ what, was, now }], same, behind, not? }`. `not` says why one cannot be worked out again: it stays as it was.
+- `shapes` are the shapes that have the number as a named number of their own: `{ id, name, file, moved: [{ name, was, now, of }], not? }`, sizes in the
+  file's own words, `"4.4 m"`. They are changed in the same save; `not` says why one cannot be. Which of its numbers it is stands in the design: the
+  file's record names the number of the design as an input, under the name it has in the file. How large the shape becomes the page works out itself
+  (`page/measuring.js`), and says so where there is no shape with these numbers. An older flo2 sends no `shapes`.
 - `no_longer` and `holds_now` are results that were true and are false, and the other way round: `{ what, calculation, name }`. Whether that is good the page
   does not say, for it cannot know: that a gust stalls the wing is not to hold, that it is light enough is.
 - `words` is what the record itself comes to say where it said the old number; `says_old` is what else says it; `made` was made with it. The page changes neither.
